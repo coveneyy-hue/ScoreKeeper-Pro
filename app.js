@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.59';
+const APP_VERSION = '2.60';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -2342,7 +2342,7 @@ const Screens = {
         ? Array.from({ length: game.series?.winsNeeded || 1 }, (_, k) => k < (game.series?.wins?.[i] || 0) ? '●' : '○').join(' ')
         : '';
       return `
-      <div class="team-card score-card ${winner === t ? 'winner' : ''} ${leading ? 'leader' : ''}">
+      <div class="team-card score-card ${game.mode === 'teams' ? `fh-team-${i}` : ''} ${winner === t ? 'winner' : ''} ${leading ? 'leader' : ''}">
         <div class="score-card-top"><span class="team-name">${Utils.esc(t.name)}</span>${leading ? '<span class="score-card-flag">EN TÊTE</span>' : ''}</div>
         <div class="team-score score-card-value ${t.score < 0 ? 'negative' : 'positive'}">${t.score}</div>
         <div class="score-progress"><div style="width:${pct}%"></div></div>
@@ -2365,7 +2365,18 @@ const Screens = {
     const next = Games.fiveHundred.nextBidder(game);
     const nextBanner = document.getElementById('fh-next-bidder-banner');
     if (nextBanner) {
-      nextBanner.innerHTML = `<span>Première mise de la prochaine donne</span><strong>${Utils.esc(next.name)}</strong>`;
+      nextBanner.innerHTML = `<span>Première mise</span><strong>${Utils.esc(next.name)}</strong><span class="fh-tbl-turn">↻ sens horaire</span>`;
+    }
+    // Table vue de haut : les places suivent l'ordre de jeu, dans le sens horaire à partir du haut.
+    const tableEl = document.getElementById('fh-tbl');
+    if (tableEl) {
+      const seats = Games.fiveHundred.tablePlayers(game);
+      tableEl.className = `fh-tbl fh-tbl-${seats.length}`;
+      document.getElementById('fh-tbl-seats').innerHTML = seats.map((p, i) => {
+        const first = i === next.seatIdx;
+        const team = p.teamIdx === null ? '' : ` fh-team-${p.teamIdx}`;
+        return `<div class="fh-tbl-seat fh-tbl-seat-${i}${team}${first ? ' first' : ''}"><span class="fh-tbl-num">${i + 1}</span><span class="fh-tbl-name">${Utils.esc(p.name)}</span></div>`;
+      }).join('');
     }
     const compact = document.getElementById('fh-series-inline');
     if (compact) {
@@ -6022,7 +6033,10 @@ function buildScreenHTML() {
     <div class="screen game-screen" id="screen-five-hundred" style="--game-color:var(--game-fiveh)">
       ${gameHeaderHtml('Jeu de 500', 'fh-mode-badge', 'fh-screen-title')}
       <div class="five-hundred-teams game-scores" id="fh-teams"></div>
-      <div class="fh-next-bidder" id="fh-next-bidder-banner"><span>Première mise de la prochaine donne</span><strong>—</strong></div>
+      <section class="fh-tbl" id="fh-tbl" aria-label="Places autour de la table">
+        <div class="fh-tbl-seats" id="fh-tbl-seats"></div>
+        <div class="fh-next-bidder fh-tbl-center" id="fh-next-bidder-banner"><span>Première mise</span><strong>—</strong></div>
+      </section>
       <div class="fh-series-inline" id="fh-series-inline" hidden></div>
 
       <div id="fh-victory" class="victory-banner" style="display:none">

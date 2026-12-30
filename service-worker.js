@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.59 : version affichée à l’accueil
+ * v2.60 : places autour de la table au 500
  */
 
-const CACHE_NAME = 'scorekeeper-v2.59';
+const CACHE_NAME = 'scorekeeper-v2.60';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.59',
-  './app.js?v=2.59',
+  './style.css?v=2.60',
+  './app.js?v=2.60',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
