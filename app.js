@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.58';
+const APP_VERSION = '2.59';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -5922,7 +5922,7 @@ function buildScreenHTML() {
           <span class="home-brand-mark" aria-hidden="true">♠</span>
           <div>
             <div class="home-brand-name">ScoreKeeper Pro</div>
-            <div class="home-brand-date" id="home-date"></div>
+            <div class="home-brand-date"><span id="home-date"></span> · v${APP_VERSION}</div>
           </div>
         </div>
         <button type="button" class="home-icon-btn" onclick="Router.go('settings')" aria-label="Réglages">

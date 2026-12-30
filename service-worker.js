@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.58 : 500 à 2 sans saisie des levées; noms du dernier match proposés
+ * v2.59 : version affichée à l’accueil
  */
 
-const CACHE_NAME = 'scorekeeper-v2.58';
+const CACHE_NAME = 'scorekeeper-v2.59';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.58',
-  './app.js?v=2.58',
+  './style.css?v=2.59',
+  './app.js?v=2.59',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
