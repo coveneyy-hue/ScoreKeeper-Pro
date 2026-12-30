@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.57';
+const APP_VERSION = '2.58';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -1112,7 +1112,8 @@ const Games = {
      * Mode individuel :
      * - le barème du miseur dépend du nombre de joueurs;
      * - s'il gagne, lui seul reçoit la valeur complète du contrat;
-     * - s'il perd, on saisit uniquement les levées des adversaires;
+     * - s'il perd à 3 ou 4 joueurs, on saisit uniquement les levées des adversaires;
+     * - s'il perd à 2 joueurs, l'unique adversaire reçoit tout le bassin, sans saisie de levées;
      * - le bassin distribué vaut 100 % du contrat à 2 joueurs, 85 % à 3 et 70 % à 4;
      * - ce bassin est arrondi au 20 supérieur, puis réparti selon les levées adverses;
      * - aucun score ne devient négatif.
@@ -1128,6 +1129,14 @@ const Games = {
         game.players.forEach((p, i) => {
           const old = p.score;
           const delta = i === bidderIdx ? contractPoints : 0;
+          p.score = Math.max(0, old + delta);
+          snapshots.push({ player: p.name, tricks: null, oldValue: old, delta, newValue: p.score });
+        });
+      } else if (game.players.length === 2) {
+        pointsPerOpposingTrick = null;
+        game.players.forEach((p, i) => {
+          const old = p.score;
+          const delta = i === bidderIdx ? 0 : opponentPointsPool;
           p.score = Math.max(0, old + delta);
           snapshots.push({ player: p.name, tricks: null, oldValue: old, delta, newValue: p.score });
         });
@@ -2065,7 +2074,16 @@ const Screens = {
   },
 
   /* ─── Création de partie ─── */
-  render_new_game(data) {
+  /** Noms du dernier match de 500 du mode demandé, ou null s'il n'y en a aucun. */
+  lastFhPlayerNames(games, mode) {
+    const last = games
+      .filter(g => g.type === 'fiveHundred' && (g.mode || 'teams') === mode)
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+    const names = ((mode === 'teams' ? last?.tablePlayers : last?.players) || []).map(p => p?.name).filter(Boolean);
+    return (mode === 'teams' ? names.length === 4 : names.length >= 2) ? names : null;
+  },
+
+  async render_new_game(data) {
     const { type } = data;
     const titles = {
       hearts:      '♠ Dame de Pique',
@@ -2080,7 +2098,16 @@ const Screens = {
     container.innerHTML = '';
 
     if (type === 'fiveHundred') {
-      const savedNames = JSON.parse(localStorage.getItem('savedPlayerNames') || '[]');
+      let games = [];
+      try { games = await DB.getAll('games'); } catch (err) { console.warn(err); }
+      // L'utilisateur a pu choisir un autre jeu pendant la lecture.
+      if (document.getElementById('new-game-type').value !== type) return;
+      const defaults = FIVE_HUNDRED_DEFAULT_TEAM_PLAYERS;
+      const lastTeam = this.lastFhPlayerNames(games, 'teams');
+      // Mêmes 4 joueurs que par défaut : garder l'ordre par défaut pour conserver l'alternance des équipes.
+      const teamNames = !lastTeam || defaults.every(n => lastTeam.includes(n)) ? defaults : lastTeam;
+      const lastSolo = this.lastFhPlayerNames(games, 'individual');
+      const soloCount = lastSolo ? Utils.clamp(lastSolo.length, 2, 4) : 3;
       container.innerHTML = `
         <div class="card">
           <div class="card-title">Mode de jeu</div>
@@ -2109,10 +2136,10 @@ const Screens = {
           <div class="card-title">Joueurs autour de la table</div>
           <div class="setting-sub" style="margin-bottom:12px">Avec les 4 noms par défaut inchangés, les 3 combinaisons de partenaires alternent automatiquement d'une nouvelle série à l'autre. Si un nom est modifié, l'ordre est tiré au hasard. Les joueurs 1 et 3 sont partenaires; les joueurs 2 et 4 sont partenaires.</div>
           <div id="fh-team-player-inputs" class="player-inputs">
-            ${['Yannick','Lily-Rose','Victor','Julie'].map((name, i) => `
+            ${teamNames.map((name, i) => `
               <div class="player-input-row fh-team-player-row">
                 <div class="player-input-num">${i + 1}</div>
-                <input class="form-input" type="text" value="${name}" maxlength="16" data-team-player="${i}">
+                <input class="form-input" type="text" value="${Utils.esc(name)}" maxlength="16" data-team-player="${i}">
               </div>
             `).join('')}
           </div>
@@ -2125,16 +2152,16 @@ const Screens = {
           <div class="form-group">
             <label class="form-label">Nombre de joueurs</label>
             <select class="form-select" id="fh-player-count" onchange="UI.renderNewFhPlayerInputs()">
-              <option value="2">2 joueurs</option>
-              <option value="3" selected>3 joueurs</option>
-              <option value="4">4 joueurs</option>
+              <option value="2" ${soloCount === 2 ? 'selected' : ''}>2 joueurs</option>
+              <option value="3" ${soloCount === 3 ? 'selected' : ''}>3 joueurs</option>
+              <option value="4" ${soloCount === 4 ? 'selected' : ''}>4 joueurs</option>
             </select>
           </div>
           <div id="fh-player-name-inputs" class="player-inputs"></div>
-          <div class="setting-sub" style="margin-top:12px">L'ordre des joueurs est tiré au hasard au démarrage; le joueur affiché en premier commence à miser. Victoire à 1000 points. Le barème augmente avec le nombre de joueurs. En cas de chute, les adversaires se partagent un bassin de 100 % du contrat à 2 joueurs, 85 % à 3 et 70 % à 4.</div>
+          <div class="setting-sub" style="margin-top:12px">L'ordre des joueurs est tiré au hasard au démarrage; le joueur affiché en premier commence à miser. Victoire à 1000 points. Le barème augmente avec le nombre de joueurs. En cas de chute à 2 joueurs, l'adversaire reçoit 100 % du contrat. À 3 ou 4 joueurs, les adversaires se partagent un bassin de 85 % ou 70 % du contrat.</div>
         </div>
       `;
-      UI._newFhSavedNames = [...FIVE_HUNDRED_DEFAULT_TEAM_PLAYERS];
+      UI._newFhSavedNames = lastSolo ? [...lastSolo, ...defaults.filter(n => !lastSolo.includes(n))] : [...defaults];
       UI.renderNewFhPlayerInputs();
     } else {
       const defaultCount = type === 'magic' ? 4 : type === 'hearts' ? 4 : 2;
@@ -3412,7 +3439,7 @@ const Screens = {
         `;
       } else if (game.type === 'fiveHundred') {
         if (e.kind === 'individualRound') {
-          const perTrick = e.success ? '' : ` · bassin ${e.opponentPointsPool ?? '?'} pts · ${e.pointsPerOpposingTrick} pts/levée`;
+          const perTrick = e.success || e.pointsPerOpposingTrick === null ? '' : ` · bassin ${e.opponentPointsPool ?? '?'} pts · ${e.pointsPerOpposingTrick} pts/levée`;
           const scoreLines = e.scores.map(sc => {
             const trickText = sc.tricks === null || sc.tricks === undefined ? '' : `${sc.tricks} levée(s), `;
             return `<div class="history-detail">${Utils.esc(sc.player)} : ${trickText}${Utils.signed(sc.delta)} pts → ${sc.newValue}</div>`;
@@ -3795,7 +3822,7 @@ const UI = {
         winnerText = winnerName ? `Gagnant : ${winnerName}` : '';
       } else if (!success) {
         const pool = Number(entry.opponentPointsPool) || 0;
-        pointsText = pool > 0 ? `${pool} pts répartis` : `${contractPoints} pts`;
+        pointsText = pool > 0 ? (game.players?.length === 2 ? `+${pool} pts` : `${pool} pts répartis`) : `${contractPoints} pts`;
       }
 
       return `<div class="fh-contract-list-row fh-contract-history-row ${success ? 'is-success' : 'is-fail'}">
@@ -5001,6 +5028,12 @@ const UI = {
       return;
     }
 
+    // À 2 joueurs, l'unique adversaire reçoit toute la valeur : aucune levée à saisir.
+    if (game.players.length === 2) {
+      this.fhApplyIndividualFailure([]);
+      return;
+    }
+
     UI._fhOpponentOrder = game.players.map((_, i) => i).filter(i => i !== UI._selectedTeam);
     UI._fhOpponentStep = 0;
     UI._fhOpponentTricks = Array(game.players.length).fill(null);
@@ -5071,14 +5104,28 @@ const UI = {
       return;
     }
 
+    await this.fhApplyIndividualFailure(UI._fhOpponentTricks);
+  },
+
+  /** Enregistre une mise individuelle perdue. */
+  async fhApplyIndividualFailure(opponentTricks) {
+    this.unlockFhSound();
+    const game = State.currentGame;
+    if (!game || game.mode !== 'individual' || UI._selectedContract === null || UI._selectedTeam === null) return;
+    const bidderIdx = UI._selectedTeam;
+    // Un double appui ne doit pas enregistrer la donne deux fois.
+    UI._selectedTeam = null;
     const result = Games.fiveHundred.applyIndividualRound(
-      game, UI._selectedTeam, UI._selectedContract, false, UI._fhOpponentTricks
+      game, bidderIdx, UI._selectedContract, false, opponentTricks
     );
+    const gainText = result.pointsPerOpposingTrick === null
+      ? `${game.players[1 - bidderIdx].name} +${result.opponentPointsPool} pts`
+      : `bassin ${result.opponentPointsPool} pts · ${result.pointsPerOpposingTrick} pts/levée`;
     await DB.save('games', game);
     const next = game.status === 'finished' ? null : Games.fiveHundred.nextBidder(game);
     Utils.toast(
       next
-        ? `❌ Mise perdue : bassin ${result.opponentPointsPool} pts · ${result.pointsPerOpposingTrick} pts/levée · Prochaine mise : ${next.name}`
+        ? `❌ Mise perdue : ${gainText} · Prochaine mise : ${next.name}`
         : `🏆 ${game.winnerName} remporte la partie`,
       next ? 'info' : 'success',
       5000
