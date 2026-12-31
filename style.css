@@ -3278,16 +3278,6 @@ button.home-kpi { cursor: pointer; }
    ScoreKeeper Pro 2.56 : saisie du 500 en équipe directement sur l'écran
    ================================================================ */
 [hidden] { display: none !important; }
-.fh-inline-step { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin-top: 4px; }
-.fh-inline-entry .fh-contract-table { margin: 0; }
-.fh-inline-entry .contract-btn { min-height: 56px; }
-.fh-inline-entry .team-select-btn { min-height: 56px; font-size: 17px; }
-.fh-inline-entry .fh-team-result-hint { font-size: 15px; min-height: 22px; }
-.fh-inline-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
-.fh-inline-results .btn { min-height: 64px; font-size: 19px; font-weight: 700; color: #0E1015; }
-.fh-inline-results .fh-result-win { background: var(--success); }
-.fh-inline-results .fh-result-lose { background: var(--danger); }
-.fh-inline-results .btn:disabled { opacity: .35; }
 .fh-contract-edit-btn { min-width: 44px; min-height: 44px; }
 
 /* ── 500 : places autour de la table, vue de haut (v2.60) ── */
@@ -3337,7 +3327,7 @@ button.home-kpi { cursor: pointer; }
   background: #FFD23F; color: #17130A; border-radius: 20px 20px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.45);
 }
 /* Garde le bas de la page lisible au-dessus du bandeau fixe. */
-#screen-hearts.screen, #screen-five-hundred.screen { padding-bottom: calc(230px + env(safe-area-inset-bottom, 0px)) !important; }
+#screen-hearts.screen, #screen-five-hundred.screen { padding-bottom: calc(var(--next-bar-h, 230px) + 18px) !important; }
 .next-bar-head { display: flex; align-items: center; gap: 12px; }
 .next-bar-text { flex: 1; min-width: 0; }
 .next-bar-kicker { font-size: 14px; font-weight: 600; color: #4A3C08; overflow-wrap: anywhere; }
@@ -3354,12 +3344,29 @@ button.home-kpi { cursor: pointer; }
 .next-bar button:focus-visible { outline: 3px solid #17130A; outline-offset: 2px; }
 .next-stepper { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; }
 .next-stepper input { min-width: 0; width: 100%; border: 2px solid #17130A; border-radius: 14px; background: #fff; color: #17130A; text-align: center; font-size: 22px; font-weight: 800; }
-.fh-inline-entry { scroll-margin-top: 12px; }
-.fh-inline-entry.attention { animation: nextAttention 1.2s ease 1; }
-@keyframes nextAttention { 0%, 100% { box-shadow: none; } 30%, 60% { box-shadow: 0 0 0 4px #FFD23F; } }
-@media (prefers-reduced-motion: reduce) { .fh-inline-entry.attention { animation: none; } }
+.next-bar-actions > .next-contracts, .next-bar-actions > .next-mulots { grid-column: 1 / -1; display: grid; gap: 6px; }
+.next-contracts { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.next-mulots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.next-contract { min-height: 48px; padding: 3px 4px; border-radius: 12px; font-size: 18px; line-height: 1.15; }
+.next-contract small { color: #D9CFAE; }
+.next-contract .red { color: #FF8A97; }
+.next-contract.mulot { font-size: 16px; }
+/* 500 sur téléphone : pointage et places tiennent au-dessus du bandeau. */
+@media (max-width: 640px) {
+  #screen-five-hundred.screen { gap: 12px; padding-top: 12px !important; }
+  #screen-five-hundred .game-head { flex-wrap: nowrap; }
+  #screen-five-hundred .game-head-title { font-size: 19px; }
+  #screen-five-hundred .game-head-sub { font-size: 14px; }
+  #screen-five-hundred .score-card { padding: 10px 14px; }
+  #screen-five-hundred .team-score.score-card-value { font-size: 38px; line-height: 1.1; }
+  #screen-five-hundred .fh-tbl { height: 196px; }
+  #fh-teams.individual { gap: 10px; }
+  #fh-teams.individual:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #fh-teams.individual:has(> :nth-child(3)) .score-card-sub, #fh-teams.individual:has(> :nth-child(3)) .score-card-flag { display: none; }
+  #fh-teams.individual:has(> :nth-child(3)) .score-card { padding: 8px 12px; gap: 4px; }
+}
 .game-menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
 .game-menu-grid .btn { width: 100%; min-height: 56px; padding: 6px 10px; font-size: 16px; white-space: normal; }
 .game-menu-title { font-size: 17px; font-weight: 700; margin: 0 0 6px; }
 /* Les messages passent au-dessus du bandeau. */
-body:has(#screen-hearts.active) .toast-container, body:has(#screen-five-hundred.active) .toast-container { bottom: calc(210px + env(safe-area-inset-bottom, 0px)); }
+body:has(#screen-hearts.active) .toast-container, body:has(#screen-five-hundred.active) .toast-container { bottom: calc(var(--next-bar-h, 210px) + 12px); }

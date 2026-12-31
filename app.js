@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.61';
+const APP_VERSION = '2.62';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -2375,14 +2375,7 @@ const Screens = {
     UI._selectedTeam = null;
     UI.resetFhIndividualFlow();
 
-    // La saisie se fait directement sur l'écran; le bandeau jaune guide les étapes suivantes.
-    const over = UI.fhGameOver(game);
-    const inline = document.getElementById('fh-inline-entry');
-    if (inline) inline.hidden = over;
-    if (!over) {
-      document.getElementById('fh-inline-title').textContent = `Contrat de la donne ${UI.fhHandNumber(game)}`;
-      document.getElementById('fh-inline-contracts').innerHTML = UI.fhContractTableHtml(true);
-    }
+    // Toute la saisie se fait dans le bandeau jaune.
     UI.renderFhNextBar();
     UI.updateGameTimerDisplay();
   },
@@ -4846,6 +4839,8 @@ const UI = {
         <button type="button" class="next-bar-more" onclick="UI.openGameMenu()" aria-haspopup="dialog">Plus</button>
       </div>
       <div class="next-bar-actions">${actions}</div>`;
+    // La page et les messages laissent la place exacte du bandeau.
+    if (bar.offsetHeight) document.documentElement.style.setProperty('--next-bar-h', `${bar.offsetHeight}px`);
   },
 
   fhGameOver(game) {
@@ -4878,14 +4873,14 @@ const UI = {
     const key = UI._selectedContract;
     if (key === null || key === undefined) {
       this.setNextBar(id, `Donne ${this.fhHandNumber(game)} · première mise : ${esc(Games.fiveHundred.nextBidder(game).name)}`, 'Choisis le contrat',
-        `<button type="button" class="next-btn main" onclick="UI.fhShowContracts()">Voir les contrats</button>`);
+        this.fhContractPickerHtml(game));
       return;
     }
 
     const label = esc(Games.fiveHundred.contractLabel(key).replace('NT', ' sans atout'));
     const bidder = Number.isInteger(UI._selectedTeam) ? seats[UI._selectedTeam] : null;
     if (!bidder) {
-      this.setNextBar(id, `Contrat ${label}`, 'Qui a pris le contrat?',
+      this.setNextBar(id, `<button type="button" class="next-bar-back" onclick="UI.selectContract(null)">‹ Changer de contrat</button>`, `Qui a pris le ${label}?`,
         seats.map((p, i) => `<button type="button" class="next-btn" onclick="UI.selectFhTeam(${i})">${esc(p.name)}</button>`).join(''));
       return;
     }
@@ -4914,13 +4909,18 @@ const UI = {
        <button type="button" class="next-btn lose" onclick="UI.${fn}(false)">Chuté<small>${lost}</small></button>`);
   },
 
-  fhShowContracts() {
-    const el = document.getElementById('fh-inline-entry');
-    if (!el) return;
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    el.classList.remove('attention');
-    void el.offsetWidth;
-    el.classList.add('attention');
+  /** Contrats offerts dans le bandeau : une rangée par mise, puis les Mulots en équipes. */
+  fhContractPickerHtml(game) {
+    const F = Games.fiveHundred;
+    const isTeams = game.mode === 'teams';
+    const btn = (key, label, cls = '') => `<button type="button" class="next-btn next-contract ${cls}" data-key="${key}" onclick="UI.selectContract('${key}')">${label}<small>${F.contractPoints(game, key)}</small></button>`;
+    // En équipes, le 7 est une annonce seulement : il n'est pas offert.
+    const bids = isTeams ? ['8', '9', '10'] : ['7', '8', '9', '10'];
+    const cells = bids.map(bid => SUITS.map(suit => btn(`${bid}${suit}`,
+      `<span>${bid === '10' ? '★' : bid} <span class="${suit === '♥' || suit === '♦' ? 'red' : ''}">${suit === 'NT' ? 'S' : suit}</span></span>`)).join('')).join('');
+    const mulots = isTeams
+      ? `<div class="next-mulots">${btn(FIVE_HUNDRED_MULOT.key, 'Mulot', 'mulot')}${btn(FIVE_HUNDRED_GROS_MULOT.key, 'Gros Mulot', 'mulot')}</div>` : '';
+    return `<div class="next-contracts">${cells}</div>${mulots}`;
   },
 
   /** Dame de pique : la Dame, puis les cœurs, puis la validation. */
@@ -5070,9 +5070,6 @@ const UI = {
   selectContract(key) {
     if (State.currentGame?.mode === 'individual') this.resetFhIndividualFlow();
     UI._selectedContract = key;
-    document.querySelectorAll('.contract-btn').forEach(btn => {
-      btn.classList.toggle('selected', btn.dataset.key === key);
-    });
     this.updateFhSubmitBtn();
   },
 
@@ -6044,11 +6041,6 @@ function buildScreenHTML() {
         <div class="victory-sub" id="fh-winner-name"></div>
         <div class="victory-sub"><strong id="fh-winner-score"></strong> points</div>
       </div>
-
-      <section class="game-panel fh-inline-entry" id="fh-inline-entry" aria-label="Saisir le résultat" hidden>
-        <div class="game-panel-head"><h2 class="game-panel-title" id="fh-inline-title">Saisir le résultat</h2></div>
-        <div id="fh-inline-contracts"></div>
-      </section>
 
       <div class="fh-starter-callout" id="fh-starter-callout" aria-live="polite">
         <span>À TOI DE COMMENCER</span>
