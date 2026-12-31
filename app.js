@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.66';
+const APP_VERSION = '2.67';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -2007,6 +2007,14 @@ const Screens = {
         <div class="home-kpi"><div class="home-kpi-label">Parties ce mois-ci</div><div class="home-kpi-value big">${thisMonth.length}</div></div>
         <div class="home-kpi"><div class="home-kpi-label">Plus de victoires, 30 jours</div><div class="home-kpi-value">${top ? Utils.esc(top.name) : '—'}</div><div class="home-kpi-sub">${top ? `${top.n} victoire${top.n > 1 ? 's' : ''}` : 'Aucune partie récente'}</div></div>
         <button type="button" class="home-kpi ${days === null || days >= 7 ? 'warn' : ''}" onclick="Router.go('settings')"><div class="home-kpi-label">Dernière sauvegarde</div><div class="home-kpi-value">${days === null ? 'Jamais' : days === 0 ? 'Aujourd’hui' : `Il y a ${days} j`}</div><div class="home-kpi-sub">${days === null || days >= 7 ? 'Touche pour sauvegarder' : 'Tout est à jour'}</div></button>`;
+    }
+
+    // Le rappel de sauvegarde reste visible même si le détail est sous « Plus ».
+    const moreBtn = document.getElementById('home-more-btn');
+    if (moreBtn) {
+      const late = days === null || days >= 7;
+      moreBtn.classList.toggle('warn', late);
+      moreBtn.setAttribute('aria-label', late ? 'Plus, sauvegarde à faire' : 'Plus');
     }
 
     // Gestion bouton installation PWA
@@ -4806,6 +4814,20 @@ const UI = {
     Utils.toast(value > 0 ? `Fin de partie à ${value} points` : 'Aucune fin automatique', 'success');
   },
 
+  /** Accueil sur cellulaire : résultats, chiffres clés et sauvegarde. */
+  openHomeMore() {
+    const extra = document.getElementById('home-extra');
+    if (!extra) return;
+    // Copie sans les identifiants, pour ne pas les dédoubler dans la page.
+    const copy = extra.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    this.openAppModal('Plus', copy.outerHTML);
+    document.querySelector('#app-modal-body .home-extra')?.addEventListener('click', e => {
+      if (e.target.closest('button')) this.closeAppModal();
+    });
+  },
+
   /** Menu « Plus » commun : actions et informations secondaires de la partie. */
   openGameMenu() {
     const game = State.currentGame;
@@ -6151,17 +6173,13 @@ function buildScreenHTML() {
             <div class="home-brand-date"><span id="home-date"></span> · v${APP_VERSION}</div>
           </div>
         </div>
+        <button type="button" class="home-more-btn" id="home-more-btn" onclick="UI.openHomeMore()" aria-haspopup="dialog">Plus</button>
         <button type="button" class="home-icon-btn" onclick="Router.go('settings')" aria-label="Réglages">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
         </button>
       </div>
 
       <button type="button" id="resume-banner" class="home-resume" style="display:none"></button>
-
-      <div id="install-banner" class="install-banner" style="display:none">
-        <div class="install-banner-text">Installer l'application sur cet appareil pour un accès rapide</div>
-        <button class="btn btn-primary btn-sm" onclick="UI.installPWA()">Installer</button>
-      </div>
 
       <section class="home-section">
         <h2 class="home-section-title" style="margin:0">Nouvelle partie</h2>
@@ -6174,6 +6192,13 @@ function buildScreenHTML() {
         </div>
       </section>
 
+      <!-- Sur cellulaire, ce bloc est caché et s'ouvre avec le bouton Plus. -->
+      <div class="home-extra" id="home-extra">
+      <div id="install-banner" class="install-banner" style="display:none">
+        <div class="install-banner-text">Installer l'application sur cet appareil pour un accès rapide</div>
+        <button class="btn btn-primary btn-sm" onclick="UI.installPWA()">Installer</button>
+      </div>
+
       <section class="home-section">
         <div class="home-section-head">
           <h2 class="home-section-title" style="margin:0">Derniers résultats</h2>
@@ -6183,6 +6208,7 @@ function buildScreenHTML() {
       </section>
 
       <div class="home-kpis" id="home-kpis"></div>
+      </div>
       <div class="bottom-safe"></div>
     </div>
 
