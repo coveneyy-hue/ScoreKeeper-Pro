@@ -3370,3 +3370,22 @@ button.home-kpi { cursor: pointer; }
 .game-menu-title { font-size: 17px; font-weight: 700; margin: 0 0 6px; }
 /* Les messages passent au-dessus du bandeau. */
 body:has(#screen-hearts.active) .toast-container, body:has(#screen-five-hundred.active) .toast-container { bottom: calc(var(--next-bar-h, 210px) + 12px); }
+
+/* ── Annuler, places et cœurs dans le bandeau (v2.63) ── */
+.next-bar-more.undo { padding: 0 12px; margin-right: -4px; white-space: nowrap; }
+.next-btn.wide { grid-column: 1 / -1; }
+.next-btn.main.wide { background: #0B5B34; }
+.next-btn:disabled { opacity: .45; cursor: default; }
+.next-heart { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 4px; }
+.next-heart .next-btn:first-child { border-radius: 14px 6px 6px 14px; }
+.next-heart .minus { padding: 0; font-size: 24px; border-radius: 6px 14px 14px 6px; }
+button.fh-tbl-seat { font-family: inherit; text-align: left; cursor: pointer; }
+.fh-tbl-seat.picked { background: #FFD23F; color: #17130A; }
+.fh-tbl-edit { position: absolute; left: 0; top: 2px; z-index: 2; min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--text-primary); font: 600 14px var(--font-main); cursor: pointer; }
+@media (max-width: 640px) {
+  #screen-hearts.screen { gap: 12px; padding-top: 12px !important; }
+  #screen-hearts .game-head { flex-wrap: nowrap; }
+  #screen-hearts .game-head-title { font-size: 19px; }
+  #screen-hearts .game-head-sub { font-size: 14px; }
+}
+.next-heart .next-btn:first-child:disabled { opacity: 1; background: transparent; color: #17130A; box-shadow: inset 0 0 0 2px #2B2410; }

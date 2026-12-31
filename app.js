@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.62';
+const APP_VERSION = '2.63';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -2236,7 +2236,6 @@ const Screens = {
 
     document.getElementById('hearts-sub').textContent =
       `Manche ${nextRound} · ${limit > 0 ? `fin à ${limit} points` : 'sans limite de points'} · le plus bas gagne`;
-    document.getElementById('hearts-entry-title').textContent = `Saisir la manche ${nextRound}`;
 
     // Cartes de score, du plus bas (en tête) au plus haut.
     const last = game.history[game.history.length - 1];
@@ -2259,15 +2258,6 @@ const Screens = {
     if (!draft || draft.gameId !== game.id || draft.round !== game.round || draft.hearts.length !== game.players.length) {
       UI._heartsDraft = { gameId: game.id, round: game.round, hearts: game.players.map(() => 0), queen: null };
     }
-    document.getElementById('hearts-round-entry').innerHTML = game.players.map((p, i) => `
-      <div class="hearts-row">
-        <span class="hearts-row-name">${Utils.esc(p.name)}</span>
-        <button type="button" class="hearts-queen-btn" id="hearts-queen-${i}" onclick="UI.heartsToggleQueen(${i})" aria-pressed="false">Dame ♠ +13</button>
-        <button type="button" class="stepper-btn" onclick="UI.heartsAdjust(${i}, -1)" aria-label="Retirer un cœur à ${Utils.esc(p.name)}">−</button>
-        <span class="stepper-value" id="hearts-value-${i}" aria-live="polite">0</span>
-        <button type="button" class="stepper-btn" onclick="UI.heartsAdjust(${i}, 1)" aria-label="Ajouter un cœur à ${Utils.esc(p.name)}">+</button>
-      </div>`).join('');
-
     UI.heartsRefreshEntry();
   },
 
@@ -2355,12 +2345,18 @@ const Screens = {
     const tableEl = document.getElementById('fh-tbl');
     if (tableEl) {
       const seats = Games.fiveHundred.tablePlayers(game);
+      const editable = UI.fhSeatsEditable(game);
+      const edit = UI.fhSeatEdit(game);
       tableEl.className = `fh-tbl fh-tbl-${seats.length}`;
       document.getElementById('fh-tbl-seats').innerHTML = seats.map((p, i) => {
         const first = i === next.seatIdx;
         const team = p.teamIdx === null ? '' : ` fh-team-${p.teamIdx}`;
-        return `<div class="fh-tbl-seat fh-tbl-seat-${i}${team}${first ? ' first' : ''}"><span class="fh-tbl-num">${i + 1}</span><span class="fh-tbl-name">${Utils.esc(p.name)}</span></div>`;
-      }).join('');
+        const inner = `<span class="fh-tbl-num">${i + 1}</span><span class="fh-tbl-name">${Utils.esc(p.name)}</span>`;
+        const cls = `fh-tbl-seat fh-tbl-seat-${i}${team}${first ? ' first' : ''}${edit?.from === i ? ' picked' : ''}`;
+        return editable
+          ? `<button type="button" class="${cls}" onclick="UI.fhPickSeat(${i})" aria-label="Changer la place de ${Utils.esc(p.name)}">${inner}</button>`
+          : `<div class="${cls}">${inner}</div>`;
+      }).join('') + (editable && !edit ? '<button type="button" class="fh-tbl-edit" onclick="UI.fhPickSeat(null)">⇄ Places</button>' : '');
     }
     const compact = document.getElementById('fh-series-inline');
     if (compact) {
@@ -4726,16 +4722,6 @@ const UI = {
   },
 
   heartsRefreshEntry() {
-    const game = State.currentGame;
-    const d = this._heartsDraft;
-    if (!game || !d) return;
-    const deltas = this.heartsDeltas();
-    deltas.forEach((v, i) => {
-      const valueEl = document.getElementById(`hearts-value-${i}`);
-      if (valueEl) valueEl.textContent = v;
-      const queenEl = document.getElementById(`hearts-queen-${i}`);
-      if (queenEl) queenEl.setAttribute('aria-pressed', String(d.queen === i));
-    });
     this.heartsUpdateTotal();
   },
 
@@ -4750,6 +4736,7 @@ const UI = {
     const d = this._heartsDraft;
     if (!game || !d) return;
     const deltas = this.heartsDeltas();
+    this.beginUndo(game);
     const result = Games.hearts.submitRound(game, deltas);
 
     if (!result.ok) {
@@ -4762,6 +4749,7 @@ const UI = {
       entry.queenIdx = d.queen;
       entry.queenTo = d.queen === null ? null : game.players[d.queen].name;
     }
+    this.commitUndo(game);
 
     await DB.save('games', game);
     this._heartsDraft = null;
@@ -4829,13 +4817,123 @@ const UI = {
 
   /* ─── BANDEAU JAUNE : PROCHAINE ACTION ─── */
 
+  /** Annulation : état complet de la partie avant la dernière donne, gardé même si l'app se ferme. */
+  beginUndo(game) {
+    this._undoBefore = JSON.stringify(game);
+  },
+
+  /** Empreinte des résultats : toute autre modification (correction, ajustement) rend l'annulation caduque. */
+  undoSignature(game) {
+    return JSON.stringify([game.status, game.history, (game.players || []).map(p => p.score), (game.teams || []).map(t => t.score)]);
+  },
+
+  commitUndo(game) {
+    try {
+      localStorage.setItem('lastDealUndo', JSON.stringify({ id: game.id, before: this._undoBefore, after: this.undoSignature(game) }));
+    } catch (err) {
+      localStorage.removeItem('lastDealUndo');
+      console.warn(err);
+    }
+  },
+
+  undoState(game) {
+    try {
+      const u = JSON.parse(localStorage.getItem('lastDealUndo') || 'null');
+      return u && u.id === game.id && u.after === this.undoSignature(game) ? u : null;
+    } catch { return null; }
+  },
+
+  /** Revient avant la dernière donne ou manche et remet la saisie en place, prête à corriger. */
+  async undoLastDeal() {
+    const game = State.currentGame;
+    const undo = game && this.undoState(game);
+    if (!undo) return;
+    localStorage.removeItem('lastDealUndo');
+    const before = JSON.parse(undo.before);
+    const undone = game.history.slice(before.history.length).find(e => e && e.kind !== 'timer');
+    State.currentGame = before;
+    await DB.save('games', before);
+    this.closeAppModal();
+
+    if (before.type === 'hearts') {
+      const queen = Number.isInteger(undone?.queenIdx) ? undone.queenIdx : null;
+      this._heartsDraft = {
+        gameId: before.id, round: before.round, queen,
+        hearts: before.players.map((p, i) => (undone?.scores?.[i]?.delta || 0) - (queen === i ? 13 : 0)),
+      };
+      await Screens.render_hearts();
+      Utils.toast('Manche annulée : corrige-la, puis valide', 'info');
+      return;
+    }
+    Screens.render_five_hundred();
+    const seat = undone?.kind === 'contract' ? undone.bidderSeatIdx : undone?.bidderIdx;
+    if (undone?.contract) this.selectContract(undone.contract);
+    if (undone?.contract && Number.isInteger(seat)) this.selectFhTeam(seat);
+    Utils.toast('Donne annulée', 'info');
+  },
+
+  /** Places modifiables seulement avant la première donne : l'historique et les statistiques en dépendent ensuite. */
+  fhSeatsEditable(game) {
+    return !(game.history || []).length && !this.fhGameOver(game);
+  },
+
+  fhSeatEdit(game) {
+    const e = this._seatEdit;
+    return e && e.id === game.id && this.fhSeatsEditable(game) ? e : null;
+  },
+
+  /** idx null : ouvre l'étape sans joueur choisi. */
+  fhPickSeat(idx) {
+    const game = State.currentGame;
+    if (!game || !this.fhSeatsEditable(game)) return;
+    const from = this.fhSeatEdit(game)?.from ?? null;
+    if (idx !== null && from !== null && from !== idx) {
+      this.fhSwapSeats(from, idx);
+      return;
+    }
+    this._seatEdit = { id: game.id, from: idx === from ? null : idx };
+    Screens.render_five_hundred();
+  },
+
+  async fhSwapSeats(a, b) {
+    const game = State.currentGame;
+    const seats = Games.fiveHundred.tablePlayers(game);
+    if (game.mode === 'teams') {
+      [seats[a].name, seats[b].name] = [seats[b].name, seats[a].name];
+    } else {
+      [game.players[a], game.players[b]] = [game.players[b], game.players[a]];
+    }
+    await this.fhSaveSeats(game);
+  },
+
+  async fhSetStarter(idx) {
+    const game = State.currentGame;
+    if (!game || !this.fhSeatsEditable(game)) return;
+    game.nextBidderIdx = idx;
+    await this.fhSaveSeats(game);
+  },
+
+  async fhSaveSeats(game) {
+    Games.fiveHundred.ensureTableSetup(game);
+    game.updatedAt = new Date().toISOString();
+    this._seatEdit = { id: game.id, from: null };
+    Screens.render_five_hundred();
+    await DB.save('games', game);
+  },
+
+  fhSeatsDone() {
+    this._seatEdit = null;
+    Screens.render_five_hundred();
+  },
+
   /** Remplit un bandeau. actions : HTML des boutons de l'étape en cours. */
-  setNextBar(id, kicker, title, actions) {
+  setNextBar(id, kicker, title, actions, canUndo = false) {
     const bar = document.getElementById(id);
     if (!bar) return;
     bar.innerHTML = `
       <div class="next-bar-head">
         <div class="next-bar-text" aria-live="polite"><div class="next-bar-kicker">${kicker}</div><div class="next-bar-title">${title}</div></div>
+        ${canUndo ? '<button type="button" class="next-bar-more undo" onclick="UI.undoLastDeal()">↶ Annuler</button>' : ''}
         <button type="button" class="next-bar-more" onclick="UI.openGameMenu()" aria-haspopup="dialog">Plus</button>
       </div>
       <div class="next-bar-actions">${actions}</div>`;
@@ -4865,15 +4963,30 @@ const UI = {
     if (this.fhGameOver(game)) {
       const name = game.winnerName || [...(game.players || [])].sort((a, b) => b.score - a.score)[0]?.name || '';
       this.setNextBar(id, game.mode === 'teams' ? 'Série terminée' : 'Partie terminée', name ? `🏆 ${esc(name)} ${game.mode === 'teams' ? 'gagnent' : 'gagne'}` : 'Partie terminée',
-        `<button type="button" class="next-btn main" onclick="UI.endGame()">Terminer et archiver</button>`);
+        `<button type="button" class="next-btn main" onclick="UI.endGame()">Terminer et archiver</button>`, !!this.undoState(game));
       return;
     }
 
     const seats = Games.fiveHundred.ensureTableSetup(game);
+    const seatEdit = this.fhSeatEdit(game);
+    if (seatEdit) {
+      const from = seatEdit.from;
+      const names = seats.map((p, i) => i === from ? '' : `<button type="button" class="next-btn" onclick="UI.fhPickSeat(${i})">${esc(p.name)}</button>`).join('');
+      if (from === null) {
+        this.setNextBar(id, 'Changer les places', 'Qui veux-tu déplacer?',
+          `${names}<button type="button" class="next-btn main wide" onclick="UI.fhSeatsDone()">Places correctes</button>`);
+      } else {
+        this.setNextBar(id, '<button type="button" class="next-bar-back" onclick="UI.fhPickSeat(null)">‹ Choisir un autre joueur</button>', `${esc(seats[from].name)} change de place avec?`,
+          `${names}<button type="button" class="next-btn main wide" onclick="UI.fhSetStarter(${from})">${esc(seats[from].name)} mise en premier</button>`);
+      }
+      return;
+    }
     const key = UI._selectedContract;
     if (key === null || key === undefined) {
-      this.setNextBar(id, `Donne ${this.fhHandNumber(game)} · première mise : ${esc(Games.fiveHundred.nextBidder(game).name)}`, 'Choisis le contrat',
-        this.fhContractPickerHtml(game));
+      const canUndo = !!this.undoState(game);
+      // Le premier miseur est aussi affiché au centre de la table.
+      this.setNextBar(id, canUndo ? `Donne ${this.fhHandNumber(game)}` : `Donne ${this.fhHandNumber(game)} · première mise : ${esc(Games.fiveHundred.nextBidder(game).name)}`,
+        canUndo ? 'Quel contrat?' : 'Choisis le contrat', this.fhContractPickerHtml(game), canUndo);
       return;
     }
 
@@ -4937,25 +5050,26 @@ const UI = {
     const rest = need - total;
     const limit = UI._heartsLimit || 0;
     const kicker = `Manche ${round} · ${total} / ${need} points`;
+    const canUndo = total === 0 && !!this.undoState(game);
 
     if (total === 0 && !d.playOn && limit > 0 && game.players.some(p => p.score >= limit)) {
       const best = Math.min(...game.players.map(p => p.score));
       const names = game.players.filter(p => p.score === best).map(p => esc(p.name));
       this.setNextBar(id, `Un joueur a atteint ${limit} points`, names.length === 1 ? `🏆 ${names[0]} gagne` : `Égalité : ${names.join(' et ')}`,
         `<button type="button" class="next-btn" onclick="UI.heartsPlayOn()">Autre manche</button>
-         <button type="button" class="next-btn main" onclick="UI.archiveCurrentGame()">Terminer et archiver</button>`);
-    } else if (rest === 0) {
-      this.setNextBar(id, kicker, 'Le compte est bon',
-        `<button type="button" class="next-btn main" onclick="UI.heartsSubmitRound()">Valider la manche ${round}</button>`);
-    } else if (rest < 0) {
-      this.setNextBar(id, kicker, `${-rest} point${rest < -1 ? 's' : ''} de trop : utilise les −`,
-        `<button type="button" class="next-btn main" onclick="UI.heartsResetDraft()">Remettre la manche à zéro</button>`);
+         <button type="button" class="next-btn main" onclick="UI.archiveCurrentGame()">Terminer et archiver</button>`, canUndo);
     } else if (d.queen === null && rest >= 13) {
-      this.setNextBar(id, kicker, 'Qui a reçu la Dame ♠?',
-        game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsToggleQueen(${i})">${esc(p.name)}</button>`).join(''));
+      this.setNextBar(id, kicker, 'Dame ♠ à qui?',
+        game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsToggleQueen(${i})">${esc(p.name)}</button>`).join(''), canUndo);
     } else {
-      this.setNextBar(id, kicker, `Encore ${rest} ♥ à donner`,
-        game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsAdjust(${i}, 1)" aria-label="Ajouter un cœur à ${esc(p.name)}">${esc(p.name)}<small>${deltas[i]} pt${deltas[i] > 1 ? 's' : ''} · +1 ♥</small></button>`).join(''));
+      const title = rest === 0 ? 'Le compte est bon' : rest > 0 ? `Encore ${rest} ♥ à donner` : `${-rest} point${rest < -1 ? 's' : ''} de trop`;
+      const back = d.queen === null ? '' : `<button type="button" class="next-bar-back" onclick="UI.heartsToggleQueen(${d.queen})">‹ Changer la Dame</button> · `;
+      const cells = game.players.map((p, i) => `<div class="next-heart">
+          <button type="button" class="next-btn" onclick="UI.heartsAdjust(${i}, 1)" ${rest <= 0 ? 'disabled' : ''} aria-label="Ajouter un cœur à ${esc(p.name)}, ${deltas[i]} points">${esc(p.name)}<small>${deltas[i]} pt${deltas[i] > 1 ? 's' : ''}${d.queen === i ? ' · Dame ♠' : ''}</small></button>
+          <button type="button" class="next-btn minus" onclick="UI.heartsAdjust(${i}, -1)" ${d.hearts[i] ? '' : 'disabled'} aria-label="Retirer un cœur à ${esc(p.name)}">−</button>
+        </div>`).join('');
+      this.setNextBar(id, `${back}${total} / ${need}`, title,
+        `${cells}<button type="button" class="next-btn main wide" onclick="UI.heartsSubmitRound()" ${rest === 0 ? '' : 'disabled'}>Valider la manche ${round}</button>`);
     }
   },
 
@@ -5157,9 +5271,11 @@ const UI = {
     const bidderIdx = UI._selectedTeam;
     // Un double appui ne doit pas enregistrer la donne deux fois.
     UI._selectedTeam = null;
+    this.beginUndo(game);
     const result = Games.fiveHundred.applyIndividualRound(
       game, bidderIdx, UI._selectedContract, false, opponentTricks
     );
+    this.commitUndo(game);
     const gainText = result.pointsPerOpposingTrick === null
       ? `${game.players[1 - bidderIdx].name} +${result.opponentPointsPool} pts`
       : `bassin ${result.opponentPointsPool} pts · ${result.pointsPerOpposingTrick} pts/levée`;
@@ -5196,7 +5312,9 @@ const UI = {
     // Un double appui ne doit pas enregistrer la donne deux fois.
     UI._selectedTeam = null;
     const biddingTeamName = game.teams[biddingTeamIdx].name;
+    this.beginUndo(game);
     const result = Games.fiveHundred.applyContract(game, biddingTeamIdx, contract, success, bidderSeatIdx);
+    this.commitUndo(game);
     await DB.save('games', game);
 
     const next = result.nextBidder;
@@ -5243,7 +5361,9 @@ const UI = {
     const game = State.currentGame;
     if (!game || game.mode !== 'teams' || game.status === 'finished') return;
     const configuredPoints = await DB.getSetting('fiveHundredNullPoints', DEFAULT_FIVE_HUNDRED_NULL_POINTS);
+    this.beginUndo(game);
     const result = Games.fiveHundred.applyNullDeal(game, configuredPoints);
+    this.commitUndo(game);
     await DB.save('games', game);
 
     if (result.appliedPoints > 0) {
@@ -5301,7 +5421,9 @@ const UI = {
     const bidderIdx = UI._selectedTeam;
     // Un double appui ne doit pas enregistrer la donne deux fois.
     UI._selectedTeam = null;
+    this.beginUndo(game);
     const result = Games.fiveHundred.applyIndividualRound(game, bidderIdx, UI._selectedContract, true, []);
+    this.commitUndo(game);
     await DB.save('games', game);
     const next = game.status === 'finished' ? null : Games.fiveHundred.nextBidder(game);
     Utils.toast(
@@ -6000,10 +6122,6 @@ function buildScreenHTML() {
     <div class="screen game-screen" id="screen-hearts" style="--game-color:var(--game-hearts)">
       ${gameHeaderHtml('Dame de Pique', 'hearts-sub', '', false)}
       <section class="game-scores cols-4" id="hearts-scores" aria-label="Pointage"></section>
-      <section class="game-panel" aria-label="Saisir la manche">
-        <div class="game-panel-head"><h2 class="game-panel-title" id="hearts-entry-title">Saisir la manche</h2><span class="game-panel-hint">Cœur = 1 point · Dame de pique = 13</span></div>
-        <div id="hearts-round-entry"></div>
-      </section>
       <section class="next-bar" id="hearts-next-bar" aria-label="Prochaine action"></section>
     </div>
 

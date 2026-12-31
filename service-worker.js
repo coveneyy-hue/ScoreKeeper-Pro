@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.62 : 500, contrats choisis dans le bandeau jaune
+ * v2.63 : annuler la dernière donne, places au 500, cœurs dans le bandeau
  */
 
-const CACHE_NAME = 'scorekeeper-v2.62';
+const CACHE_NAME = 'scorekeeper-v2.63';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.62',
-  './app.js?v=2.62',
+  './style.css?v=2.63',
+  './app.js?v=2.63',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
