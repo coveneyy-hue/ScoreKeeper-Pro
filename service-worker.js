@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.60 : places autour de la table au 500
+ * v2.61 : bandeau jaune de prochaine action (500, Dame de pique)
  */
 
-const CACHE_NAME = 'scorekeeper-v2.60';
+const CACHE_NAME = 'scorekeeper-v2.61';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.60',
-  './app.js?v=2.60',
+  './style.css?v=2.61',
+  './app.js?v=2.61',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

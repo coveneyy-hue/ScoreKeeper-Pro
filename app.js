@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.60';
+const APP_VERSION = '2.61';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -2237,7 +2237,6 @@ const Screens = {
     document.getElementById('hearts-sub').textContent =
       `Manche ${nextRound} · ${limit > 0 ? `fin à ${limit} points` : 'sans limite de points'} · le plus bas gagne`;
     document.getElementById('hearts-entry-title').textContent = `Saisir la manche ${nextRound}`;
-    document.getElementById('hearts-submit').textContent = `Valider la manche ${nextRound}`;
 
     // Cartes de score, du plus bas (en tête) au plus haut.
     const last = game.history[game.history.length - 1];
@@ -2268,19 +2267,6 @@ const Screens = {
         <span class="stepper-value" id="hearts-value-${i}" aria-live="polite">0</span>
         <button type="button" class="stepper-btn" onclick="UI.heartsAdjust(${i}, 1)" aria-label="Ajouter un cœur à ${Utils.esc(p.name)}">+</button>
       </div>`).join('');
-
-    // Dernières manches.
-    const rounds = game.history.slice(-3).reverse();
-    document.getElementById('hearts-recent').innerHTML = `
-      <div class="game-recent-head"><span>Dernières manches</span><button type="button" class="home-link-btn" onclick="UI.goHistory()">Tout voir</button></div>
-      ${rounds.length ? `<div class="hearts-table">
-        <div class="hearts-table-row head" style="--cols:${game.players.length}"><span>Manche</span>${game.players.map(p => `<span>${Utils.esc(p.name)}</span>`).join('')}</div>
-        ${rounds.map(r => `<div class="hearts-table-row" style="--cols:${game.players.length}"><span class="muted">${r.round}</span>${game.players.map(p => {
-          const s = r.scores.find(x => x.player === p.name);
-          const queen = r.queenTo === p.name;
-          return `<span>${s ? s.delta : '—'}${queen ? ' <span class="queen-mark" title="A reçu la Dame de pique">♠</span>' : ''}</span>`;
-        }).join('')}</div>`).join('')}
-      </div>` : '<div class="result-empty">Aucune manche jouée.</div>'}`;
 
     UI.heartsRefreshEntry();
   },
@@ -2350,8 +2336,6 @@ const Screens = {
       </div>`;
     }).join('');
 
-    const contractListEl = document.getElementById('fh-contract-list');
-    if (contractListEl) contractListEl.innerHTML = UI.fhContractListHtml();
 
     const victBanner = document.getElementById('fh-victory');
     if (winner) {
@@ -2391,25 +2375,15 @@ const Screens = {
     UI._selectedTeam = null;
     UI.resetFhIndividualFlow();
 
-    // En équipes, la saisie se fait directement sur l'écran (même logique que l'ancienne fenêtre).
-    // En individuel, la fenêtre reste, car elle demande ensuite les levées des adversaires.
-    const inlineAvailable = game.mode === 'teams' && game.status !== 'finished' && !game.series?.finished && !winner;
+    // La saisie se fait directement sur l'écran; le bandeau jaune guide les étapes suivantes.
+    const over = UI.fhGameOver(game);
     const inline = document.getElementById('fh-inline-entry');
-    if (inline) inline.hidden = !inlineAvailable;
-    const footerNull = document.getElementById('fh-footer-null');
-    if (footerNull) footerNull.hidden = !inlineAvailable;
-    const footerResult = document.getElementById('fh-footer-result');
-    if (footerResult) footerResult.hidden = game.mode === 'teams';
-    if (inlineAvailable) {
-      const nextName = Games.fiveHundred.nextBidder(game)?.name;
-      const hand = (game.history || []).filter(e => e && (e.kind === 'contract' || e.kind === 'nullDeal') && (e.seriesGameNumber || 1) === (game.series?.gameNumber || 1)).length + 1;
-      document.getElementById('fh-inline-title').textContent = `Saisir la donne ${hand}`;
+    if (inline) inline.hidden = over;
+    if (!over) {
+      document.getElementById('fh-inline-title').textContent = `Contrat de la donne ${UI.fhHandNumber(game)}`;
       document.getElementById('fh-inline-contracts').innerHTML = UI.fhContractTableHtml(true);
-      const hint = document.getElementById('fh-team-result-hint');
-      if (hint) hint.innerHTML = nextName ? `Première mise : <strong>${Utils.esc(nextName)}</strong>` : '';
-      UI.renderFhEntityButtons();
-      UI.updateFhSubmitBtn();
     }
+    UI.renderFhNextBar();
     UI.updateGameTimerDisplay();
   },
 
@@ -3595,9 +3569,6 @@ const UI = {
     if (overlay) overlay.style.display = 'none';
     if (title) title.textContent = '';
     if (body) body.innerHTML = '';
-    UI._selectedContract = null;
-    UI._selectedTeam = null;
-    UI.resetFhIndividualFlow();
   },
 
   openAppModal(title, bodyHtml) {
@@ -4371,44 +4342,6 @@ const UI = {
     this.renderFhManualAdjust();
   },
 
-  openFhResultModal() {
-    const game = State.currentGame;
-    if (!game || game.type !== 'fiveHundred') return;
-    UI._selectedContract = null;
-    UI._selectedTeam = null;
-    UI.resetFhIndividualFlow();
-    const isIndividual = game.mode === 'individual';
-    const html = isIndividual
-      ? `
-        <div class="setting-sub" style="margin-bottom:12px">Sélectionnez le contrat, puis le joueur qui a misé.</div>
-        ${this.fhContractTableHtml(true)}
-        <div class="card-title" style="margin-top:14px">Joueur qui mise</div>
-        <div class="team-select-row" id="fh-modal-bidder-buttons"></div>
-        <div class="result-btns" style="margin-top:14px">
-          <button class="btn btn-success" id="fh-modal-btn-bidder-win" onclick="UI.fhIndividualResult(true)" disabled>✅ Mise gagnée</button>
-          <button class="btn btn-danger" id="fh-modal-btn-bidder-lose" onclick="UI.fhIndividualResult(false)" disabled>❌ Mise perdue</button>
-        </div>
-        <div id="fh-modal-opponent-tricks-panel" style="display:none"></div>
-      `
-      : `
-        <div class="setting-sub" style="margin-bottom:12px">Sélectionnez le contrat final, puis le joueur qui a pris le contrat. Son équipe est déterminée automatiquement. En équipes, le 7 est une annonce seulement et n'est pas un contrat sélectionnable. À partir de 8, l'atout doit être précisé avant de prendre le minou. Pour chaque contrat Partie, la grille affiche aussi la valeur exacte d'un échec, soit 50 % du contrat : ♠ 520, ♣ 530, ♦ 540, ♥ 550, S 560. Rappel Mulots : petit Mulot = prendre 4 cartes du milieu; Gros Mulot = échanger une carte avec son collègue puis jouer le jeu du miseur sur la table. Pour les deux Mulots, le Joker peut être joué par n'importe qui et devient automatiquement la carte la plus faible sur la table.</div>
-        ${this.fhContractTableHtml(true)}
-        <div class="card-title" style="margin-top:14px">Joueur qui a pris le contrat</div>
-        <div class="fh-player-select-grid" id="fh-modal-bidder-buttons"></div>
-        <div class="result-btns" style="margin-top:14px">
-          <button class="btn btn-success" id="fh-modal-btn-team-win" onclick="UI.fhApplyResult(true)" disabled>✅ Mise gagnée</button>
-          <button class="btn btn-danger" id="fh-modal-btn-team-lose" onclick="UI.fhApplyResult(false)" disabled>❌ Mise perdue</button>
-        </div>
-        <div class="setting-sub fh-team-result-hint" id="fh-team-result-hint"></div>
-        <div class="divider" style="margin-top:16px"></div>
-        <button class="btn btn-secondary" id="fh-modal-null-deal-btn" onclick="UI.fhNullDeal()">∅ Partie nulle</button>
-        <div class="setting-sub" style="margin-top:8px">Une partie nulle fait elle aussi avancer immédiatement la première mise au joueur suivant.</div>
-      `;
-    this.openAppModal('Partie terminée', html);
-    this.renderFhEntityButtons();
-    this.updateFhSubmitBtn();
-  },
-
   async saveFhNullPointsSetting() {
     const input = document.getElementById('fh-null-points-setting');
     const value = Math.max(0, parseInt(input?.value || String(DEFAULT_FIVE_HUNDRED_NULL_POINTS), 10) || 0);
@@ -4816,16 +4749,7 @@ const UI = {
   heartsUpdateTotal() {
     const game = State.currentGame;
     if (!game || !this._heartsDraft) return;
-    const deltas = this.heartsDeltas();
-    const current = game.players.reduce((s, p) => s + p.score, 0);
-    const roundTotal = deltas.reduce((s, d) => s + d, 0);
-    const valid = current + roundTotal === (game.round + 1) * 25;
-    const box = document.getElementById('hearts-round-total-box');
-    if (box) box.classList.toggle('valid', valid);
-    const numEl = document.getElementById('hearts-round-total');
-    if (numEl) numEl.textContent = `${roundTotal} / 25${valid ? ' ✓' : ''}`;
-    const btn = document.getElementById('hearts-submit');
-    if (btn) btn.disabled = !valid;
+    this.renderHeartsNextBar();
   },
 
   async heartsSubmitRound() {
@@ -4868,7 +4792,7 @@ const UI = {
         ? `${Utils.esc(winners[0].name)} gagne : un joueur a atteint ${limit} points.`
         : `Égalité en tête entre ${winners.map(w => Utils.esc(w.name)).join(' et ')} : tu pourras choisir le gagnant.`}</div>
       <div class="btn-row">
-        <button class="btn btn-secondary" onclick="UI.closeAppModal()">Continuer la partie</button>
+        <button class="btn btn-secondary" onclick="UI.closeAppModal();UI.heartsPlayOn()">Continuer la partie</button>
         <button class="btn btn-primary" onclick="UI.closeAppModal();UI.archiveCurrentGame()">Terminer et archiver</button>
       </div>`;
     this.openAppModal('Fin de la partie', html);
@@ -4882,19 +4806,177 @@ const UI = {
     Utils.toast(value > 0 ? `Fin de partie à ${value} points` : 'Aucune fin automatique', 'success');
   },
 
-  /** Menu ⋯ commun à tous les écrans de partie. */
+  /** Menu « Plus » commun : actions et informations secondaires de la partie. */
   openGameMenu() {
     const game = State.currentGame;
     if (!game) return;
-    const isSeries = game.type === 'fiveHundred' && game.mode === 'teams';
-    const html = `<div class="game-menu">
-      <button class="btn btn-secondary" onclick="UI.closeAppModal();UI.goHistory()">Historique des mouvements</button>
-      ${game.type === 'fiveHundred' ? `<button class="btn btn-secondary" onclick="UI.closeAppModal();UI.openFhInfoModal()">Règles et barème du 500</button>` : ''}
-      ${game.type === 'hearts' ? `<button class="btn btn-secondary" onclick="UI.closeAppModal();Router.go('settings')">Changer le seuil de fin</button>` : ''}
-      <button class="btn btn-secondary" onclick="UI.closeAppModal();UI.exportCurrentGame()">Exporter cette partie</button>
-      <button class="btn btn-danger" onclick="UI.closeAppModal();UI.endGame()">${isSeries ? 'Terminer la série' : 'Terminer la partie'}</button>
-    </div>`;
-    this.openAppModal('Options de la partie', html);
+    const isFh = game.type === 'fiveHundred';
+    const isSeries = isFh && game.mode === 'teams';
+    const btn = (label, action, cls = 'btn-secondary') => `<button class="btn ${cls}" onclick="UI.closeAppModal();${action}">${label}</button>`;
+    let details = '';
+    if (isFh) {
+      details = `<section class="fh-contract-list-card"><h3 class="game-menu-title">Contrats, ajustements et parties nulles</h3>
+        <div class="setting-sub fh-contract-list-note">Du plus récent au plus vieux. Touche ✎ pour corriger une ligne.</div>
+        <div class="fh-contract-list">${this.fhContractListHtml()}</div></section>`;
+    } else if (game.type === 'hearts') {
+      details = `<section class="game-recent">${this.heartsRecentHtml(game)}</section>`;
+    }
+    const html = `<div class="game-menu-grid">
+      ${isSeries && !this.fhGameOver(game) ? btn('Partie nulle', 'UI.fhNullDealConfirm()') : ''}
+      ${isFh ? btn('Ajustement', 'UI.openFhManualAdjustModal()') : ''}
+      ${game.type === 'hearts' ? btn('Remettre la manche à zéro', 'UI.heartsResetDraft()') : ''}
+      ${btn('Historique', 'UI.goHistory()')}
+      ${isFh ? btn('Règles et barème', 'UI.openFhInfoModal()') : ''}
+      ${game.type === 'hearts' ? btn('Changer le seuil de fin', "Router.go('settings')") : ''}
+      ${btn('Exporter la partie', 'UI.exportCurrentGame()')}
+      ${btn(isSeries ? 'Terminer la série' : 'Terminer la partie', 'UI.endGame()', 'btn-danger')}
+    </div>${details}`;
+    this.openAppModal('Plus', html);
+  },
+
+  /* ─── BANDEAU JAUNE : PROCHAINE ACTION ─── */
+
+  /** Remplit un bandeau. actions : HTML des boutons de l'étape en cours. */
+  setNextBar(id, kicker, title, actions) {
+    const bar = document.getElementById(id);
+    if (!bar) return;
+    bar.innerHTML = `
+      <div class="next-bar-head">
+        <div class="next-bar-text" aria-live="polite"><div class="next-bar-kicker">${kicker}</div><div class="next-bar-title">${title}</div></div>
+        <button type="button" class="next-bar-more" onclick="UI.openGameMenu()" aria-haspopup="dialog">Plus</button>
+      </div>
+      <div class="next-bar-actions">${actions}</div>`;
+  },
+
+  fhGameOver(game) {
+    return game.status === 'finished' || !!game.winnerName || !!game.series?.finished
+      || (game.mode === 'individual' && game.players.some(p => p.score >= 1000));
+  },
+
+  fhHandNumber(game) {
+    const kinds = ['contract', 'nullDeal', 'individualRound'];
+    const current = game.series?.gameNumber || 1;
+    return (game.history || []).filter(e => e && kinds.includes(e.kind)
+      && (game.mode === 'individual' || (e.seriesGameNumber || 1) === current)).length + 1;
+  },
+
+  /** 500 : contrat, puis joueur, puis résultat (et levées adverses au besoin). */
+  renderFhNextBar() {
+    const game = State.currentGame;
+    if (!game || game.type !== 'fiveHundred') return;
+    const id = 'fh-next-bar';
+    const esc = Utils.esc;
+
+    if (this.fhGameOver(game)) {
+      const name = game.winnerName || [...(game.players || [])].sort((a, b) => b.score - a.score)[0]?.name || '';
+      this.setNextBar(id, game.mode === 'teams' ? 'Série terminée' : 'Partie terminée', name ? `🏆 ${esc(name)} ${game.mode === 'teams' ? 'gagnent' : 'gagne'}` : 'Partie terminée',
+        `<button type="button" class="next-btn main" onclick="UI.endGame()">Terminer et archiver</button>`);
+      return;
+    }
+
+    const seats = Games.fiveHundred.ensureTableSetup(game);
+    const key = UI._selectedContract;
+    if (key === null || key === undefined) {
+      this.setNextBar(id, `Donne ${this.fhHandNumber(game)} · première mise : ${esc(Games.fiveHundred.nextBidder(game).name)}`, 'Choisis le contrat',
+        `<button type="button" class="next-btn main" onclick="UI.fhShowContracts()">Voir les contrats</button>`);
+      return;
+    }
+
+    const label = esc(Games.fiveHundred.contractLabel(key).replace('NT', ' sans atout'));
+    const bidder = Number.isInteger(UI._selectedTeam) ? seats[UI._selectedTeam] : null;
+    if (!bidder) {
+      this.setNextBar(id, `Contrat ${label}`, 'Qui a pris le contrat?',
+        seats.map((p, i) => `<button type="button" class="next-btn" onclick="UI.selectFhTeam(${i})">${esc(p.name)}</button>`).join(''));
+      return;
+    }
+
+    if (UI._fhOpponentOrder?.length) {
+      const idx = UI._fhOpponentOrder[UI._fhOpponentStep];
+      const total = UI._fhOpponentOrder.length;
+      const isLast = UI._fhOpponentStep === total - 1;
+      this.setNextBar(id, `${label} chuté par ${esc(bidder.name)} · adversaire ${UI._fhOpponentStep + 1} sur ${total}`, `Levées de ${esc(game.players[idx].name)}?`,
+        `<div class="next-stepper">
+          <button type="button" class="next-btn" onclick="UI.fhAdjustOpponentTrick(-1)" aria-label="Une levée de moins">−</button>
+          <input type="number" inputmode="numeric" id="fh-opponent-tricks-current" value="${UI._fhOpponentTricks[idx] ?? 0}" min="0" max="10" aria-label="Nombre de levées">
+          <button type="button" class="next-btn" onclick="UI.fhAdjustOpponentTrick(1)" aria-label="Une levée de plus">+</button>
+        </div>
+        <button type="button" class="next-btn main" onclick="UI.fhOpponentTrickNext()">${isLast ? 'Calculer les points' : 'Suivant'}</button>`);
+      return;
+    }
+
+    const isTeams = game.mode === 'teams';
+    const full = Games.fiveHundred.contractPoints(game, key);
+    const lost = isTeams ? `+${Games.fiveHundred.failedTeamContractPoints(game, key)} aux adversaires`
+      : game.players.length === 2 ? `+${full} à ${esc(game.players[1 - UI._selectedTeam].name)}` : 'levées à saisir';
+    const fn = isTeams ? 'fhApplyResult' : 'fhIndividualResult';
+    this.setNextBar(id, `<button type="button" class="next-bar-back" onclick="UI.selectFhTeam(null)">‹ Changer de joueur</button>`, `${esc(bidder.name)} a joué ${label} : résultat?`,
+      `<button type="button" class="next-btn win" onclick="UI.${fn}(true)">Réussi<small>+${full}</small></button>
+       <button type="button" class="next-btn lose" onclick="UI.${fn}(false)">Chuté<small>${lost}</small></button>`);
+  },
+
+  fhShowContracts() {
+    const el = document.getElementById('fh-inline-entry');
+    if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    el.classList.remove('attention');
+    void el.offsetWidth;
+    el.classList.add('attention');
+  },
+
+  /** Dame de pique : la Dame, puis les cœurs, puis la validation. */
+  renderHeartsNextBar() {
+    const game = State.currentGame;
+    const d = this._heartsDraft;
+    if (!game || game.type !== 'hearts' || !d) return;
+    const id = 'hearts-next-bar';
+    const esc = Utils.esc;
+    const round = game.round + 1;
+    const need = round * 25 - game.players.reduce((s, p) => s + p.score, 0);
+    const deltas = this.heartsDeltas();
+    const total = deltas.reduce((s, v) => s + v, 0);
+    const rest = need - total;
+    const limit = UI._heartsLimit || 0;
+    const kicker = `Manche ${round} · ${total} / ${need} points`;
+
+    if (total === 0 && !d.playOn && limit > 0 && game.players.some(p => p.score >= limit)) {
+      const best = Math.min(...game.players.map(p => p.score));
+      const names = game.players.filter(p => p.score === best).map(p => esc(p.name));
+      this.setNextBar(id, `Un joueur a atteint ${limit} points`, names.length === 1 ? `🏆 ${names[0]} gagne` : `Égalité : ${names.join(' et ')}`,
+        `<button type="button" class="next-btn" onclick="UI.heartsPlayOn()">Autre manche</button>
+         <button type="button" class="next-btn main" onclick="UI.archiveCurrentGame()">Terminer et archiver</button>`);
+    } else if (rest === 0) {
+      this.setNextBar(id, kicker, 'Le compte est bon',
+        `<button type="button" class="next-btn main" onclick="UI.heartsSubmitRound()">Valider la manche ${round}</button>`);
+    } else if (rest < 0) {
+      this.setNextBar(id, kicker, `${-rest} point${rest < -1 ? 's' : ''} de trop : utilise les −`,
+        `<button type="button" class="next-btn main" onclick="UI.heartsResetDraft()">Remettre la manche à zéro</button>`);
+    } else if (d.queen === null && rest >= 13) {
+      this.setNextBar(id, kicker, 'Qui a reçu la Dame ♠?',
+        game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsToggleQueen(${i})">${esc(p.name)}</button>`).join(''));
+    } else {
+      this.setNextBar(id, kicker, `Encore ${rest} ♥ à donner`,
+        game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsAdjust(${i}, 1)" aria-label="Ajouter un cœur à ${esc(p.name)}">${esc(p.name)}<small>${deltas[i]} pt${deltas[i] > 1 ? 's' : ''} · +1 ♥</small></button>`).join(''));
+    }
+  },
+
+  heartsPlayOn() {
+    if (this._heartsDraft) this._heartsDraft.playOn = true;
+    this.renderHeartsNextBar();
+  },
+
+  /** Tableau des dernières manches, affiché sous « Plus ». */
+  heartsRecentHtml(game) {
+    const rounds = game.history.slice(-5).reverse();
+    return `
+      <div class="game-recent-head"><span>Dernières manches</span><button type="button" class="home-link-btn" onclick="UI.closeAppModal();UI.goHistory()">Tout voir</button></div>
+      ${rounds.length ? `<div class="hearts-table">
+        <div class="hearts-table-row head" style="--cols:${game.players.length}"><span>Manche</span>${game.players.map(p => `<span>${Utils.esc(p.name)}</span>`).join('')}</div>
+        ${rounds.map(r => `<div class="hearts-table-row" style="--cols:${game.players.length}"><span class="muted">${r.round}</span>${game.players.map(p => {
+          const s = r.scores.find(x => x.player === p.name);
+          const queen = r.queenTo === p.name;
+          return `<span>${s ? s.delta : '—'}${queen ? ' <span class="queen-mark" title="A reçu la Dame de pique">♠</span>' : ''}</span>`;
+        }).join('')}</div>`).join('')}
+      </div>` : '<div class="result-empty">Aucune manche jouée.</div>'}`;
   },
 
   /* ─── MAGIC ─── */
@@ -4985,23 +5067,6 @@ const UI = {
     // La grille des contrats est maintenant rendue directement dans les modals.
   },
 
-  renderFhEntityButtons() {
-    const game = State.currentGame;
-    if (!game) return;
-    const list = game.mode === 'individual'
-      ? game.players.map((p, i) => ({ name: p.name, selectionIdx: i, teamIdx: i % 2 }))
-      : Games.fiveHundred.ensureTableSetup(game).map((p, i) => ({ ...p, selectionIdx: i }));
-    ['fh-bidder-buttons', 'fh-modal-bidder-buttons'].forEach((id) => {
-      const wrap = document.getElementById(id);
-      if (!wrap) return;
-      if (game.mode === 'teams') wrap.classList.add('fh-player-select-grid');
-      wrap.innerHTML = list.map((entity) => `
-        <button class="team-select-btn ${UI._selectedTeam === entity.selectionIdx ? `selected team-${entity.teamIdx % 2}` : ''}"
-          onclick="UI.selectFhTeam(${entity.selectionIdx})">${Utils.esc(entity.name)}</button>
-      `).join('');
-    });
-  },
-
   selectContract(key) {
     if (State.currentGame?.mode === 'individual') this.resetFhIndividualFlow();
     UI._selectedContract = key;
@@ -5014,7 +5079,6 @@ const UI = {
   selectFhTeam(idx) {
     if (State.currentGame?.mode === 'individual') this.resetFhIndividualFlow();
     UI._selectedTeam = idx;
-    this.renderFhEntityButtons();
     this.updateFhSubmitBtn();
   },
 
@@ -5022,11 +5086,6 @@ const UI = {
     UI._fhOpponentOrder = [];
     UI._fhOpponentStep = 0;
     UI._fhOpponentTricks = [];
-    const panel = document.getElementById('fh-modal-opponent-tricks-panel') || document.getElementById('fh-opponent-tricks-panel');
-    if (panel) {
-      panel.style.display = 'none';
-      panel.innerHTML = '';
-    }
     this.updateFhSubmitBtn();
   },
 
@@ -5052,32 +5111,7 @@ const UI = {
   },
 
   renderFhOpponentTrickStep() {
-    const game = State.currentGame;
-    const panel = document.getElementById('fh-modal-opponent-tricks-panel') || document.getElementById('fh-opponent-tricks-panel');
-    if (!game || game.mode !== 'individual' || !panel || !UI._fhOpponentOrder.length) return;
-
-    const playerIdx = UI._fhOpponentOrder[UI._fhOpponentStep];
-    const player = game.players[playerIdx];
-    const ordinal = UI._fhOpponentStep + 1;
-    const totalOpponents = UI._fhOpponentOrder.length;
-    const isLast = UI._fhOpponentStep === totalOpponents - 1;
-    const saved = UI._fhOpponentTricks[playerIdx] ?? 0;
-
-    panel.style.display = 'block';
-    panel.innerHTML = `
-      <div class="divider"></div>
-      <div class="card-title">Joueur adverse ${ordinal}${totalOpponents > 1 ? ` sur ${totalOpponents}` : ''}</div>
-      <div class="round-entry-player">
-        <div class="rep-name">${Utils.esc(player.name)}</div>
-        <div class="rep-controls">
-          <button class="rep-btn" onclick="UI.fhAdjustOpponentTrick(-1)">−</button>
-          <input class="rep-input" type="number" id="fh-opponent-tricks-current" value="${saved}" min="0" max="10">
-          <button class="rep-btn" onclick="UI.fhAdjustOpponentTrick(1)">+</button>
-        </div>
-      </div>
-      <div class="setting-sub" style="margin:10px 0 12px">Combien de levées ${Utils.esc(player.name)} a-t-il remportées ?</div>
-      <button class="btn btn-primary" onclick="UI.fhOpponentTrickNext()">${isLast ? '✓ Calculer les points' : 'Suivant'}</button>
-    `;
+    this.renderFhNextBar();
   },
 
   fhAdjustOpponentTrick(delta) {
@@ -5148,41 +5182,7 @@ const UI = {
   },
 
   updateFhSubmitBtn() {
-    const game = State.currentGame;
-    const hasSelection = UI._selectedContract !== null && UI._selectedTeam !== null;
-    ['fh-btn-success','fh-btn-fail','fh-modal-btn-apply-team'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.disabled = !hasSelection;
-    });
-
-    ['fh-modal-btn-team-win','fh-modal-btn-team-lose'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.disabled = !(game?.mode === 'teams' && hasSelection);
-    });
-
-    ['fh-btn-bidder-win','fh-btn-bidder-lose','fh-modal-btn-bidder-win','fh-modal-btn-bidder-lose'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.disabled = !(game?.mode === 'individual' && hasSelection);
-    });
-
-    const hint = document.getElementById('fh-team-result-hint');
-    if (hint && game?.mode === 'teams' && UI._selectedContract) {
-      const seats = Games.fiveHundred.ensureTableSetup(game);
-      const bidder = Number.isInteger(UI._selectedTeam) ? seats[UI._selectedTeam] : null;
-      const bidderTeam = bidder ? game.teams?.[bidder.teamIdx] : null;
-      const bidderPrefix = bidder ? `<strong>${Utils.esc(bidder.name)}</strong> · ${Utils.esc(bidderTeam?.name || '')}<br>` : '';
-      const full = Games.fiveHundred.contractPoints(game, UI._selectedContract);
-      const failed = Games.fiveHundred.failedTeamContractPoints(game, UI._selectedContract);
-      if (Games.fiveHundred.isAnyMulotContract(UI._selectedContract)) {
-        hint.innerHTML = bidderPrefix;
-      } else if (Games.fiveHundred.isOpenContract(UI._selectedContract)) {
-        hint.innerHTML = `${bidderPrefix}<strong>${Games.fiveHundred.contractLabel(UI._selectedContract)} :</strong> réussite +${full}; échec +${failed} aux adversaires. L'atout choisi après le minou ne change pas cette valeur.`;
-      } else if (Games.fiveHundred.isGameContract(UI._selectedContract)) {
-        hint.innerHTML = `${bidderPrefix}<strong>Partie :</strong> réussite +${full}; échec +${failed} aux adversaires (50 %).`;
-      } else {
-        hint.innerHTML = `${bidderPrefix}Réussite +${full}; échec +${failed} aux adversaires.`;
-      }
-    }
+    this.renderFhNextBar();
   },
 
   async fhApplyResult(success) {
@@ -5196,6 +5196,8 @@ const UI = {
     if (!bidder || !Number.isInteger(bidder.teamIdx)) return;
     const biddingTeamIdx = bidder.teamIdx;
     const contract = UI._selectedContract;
+    // Un double appui ne doit pas enregistrer la donne deux fois.
+    UI._selectedTeam = null;
     const biddingTeamName = game.teams[biddingTeamIdx].name;
     const result = Games.fiveHundred.applyContract(game, biddingTeamIdx, contract, success, bidderSeatIdx);
     await DB.save('games', game);
@@ -5299,7 +5301,10 @@ const UI = {
     const game = State.currentGame;
     if (!game || game.mode !== 'individual' || UI._selectedContract === null || UI._selectedTeam === null) return;
 
-    const result = Games.fiveHundred.applyIndividualRound(game, UI._selectedTeam, UI._selectedContract, true, []);
+    const bidderIdx = UI._selectedTeam;
+    // Un double appui ne doit pas enregistrer la donne deux fois.
+    UI._selectedTeam = null;
+    const result = Games.fiveHundred.applyIndividualRound(game, bidderIdx, UI._selectedContract, true, []);
     await DB.save('games', game);
     const next = game.status === 'finished' ? null : Games.fiveHundred.nextBidder(game);
     Utils.toast(
@@ -5889,7 +5894,7 @@ const UI = {
    ================================================================ */
 
 /** En-tête commun à tous les écrans de partie : retour, titre, sous-titre, chrono et menu. */
-function gameHeaderHtml(title, subId, titleId = '') {
+function gameHeaderHtml(title, subId, titleId = '', withMenu = true) {
   return `<div class="game-head">
     <button class="btn-back" onclick="Router.go('home')" aria-label="Retour à l'accueil">‹</button>
     <div class="game-head-text">
@@ -5901,9 +5906,9 @@ function gameHeaderHtml(title, subId, titleId = '') {
       <strong data-game-timer-value>00:00</strong>
       <span class="visually-hidden" data-game-timer-label></span>
     </div>
-    <button class="btn-back" onclick="UI.openGameMenu()" aria-label="Plus d'options">
+    ${withMenu ? `<button class="btn-back" onclick="UI.openGameMenu()" aria-label="Plus d'options">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-    </button>
+    </button>` : ''}
   </div>`;
 }
 
@@ -5996,18 +6001,13 @@ function buildScreenHTML() {
 
     <!-- ══ DAME DE PIQUE ══ -->
     <div class="screen game-screen" id="screen-hearts" style="--game-color:var(--game-hearts)">
-      ${gameHeaderHtml('Dame de Pique', 'hearts-sub')}
+      ${gameHeaderHtml('Dame de Pique', 'hearts-sub', '', false)}
       <section class="game-scores cols-4" id="hearts-scores" aria-label="Pointage"></section>
       <section class="game-panel" aria-label="Saisir la manche">
         <div class="game-panel-head"><h2 class="game-panel-title" id="hearts-entry-title">Saisir la manche</h2><span class="game-panel-hint">Cœur = 1 point · Dame de pique = 13</span></div>
         <div id="hearts-round-entry"></div>
-        <div class="hearts-total" id="hearts-round-total-box"><span>Total de la manche</span><strong id="hearts-round-total">0 / 25</strong></div>
       </section>
-      <section class="game-recent" id="hearts-recent" aria-label="Dernières manches"></section>
-      <div class="game-footer">
-        <button class="btn btn-secondary" onclick="UI.heartsResetDraft()">Remettre à zéro</button>
-        <button class="btn btn-primary game-primary" id="hearts-submit" onclick="UI.heartsSubmitRound()" disabled>Valider la manche</button>
-      </div>
+      <section class="next-bar" id="hearts-next-bar" aria-label="Prochaine action"></section>
     </div>
 
     <!-- ══ MAGIC ══ -->
@@ -6031,7 +6031,7 @@ function buildScreenHTML() {
 
     <!-- ══ JEU DE 500 ══ -->
     <div class="screen game-screen" id="screen-five-hundred" style="--game-color:var(--game-fiveh)">
-      ${gameHeaderHtml('Jeu de 500', 'fh-mode-badge', 'fh-screen-title')}
+      ${gameHeaderHtml('Jeu de 500', 'fh-mode-badge', 'fh-screen-title', false)}
       <div class="five-hundred-teams game-scores" id="fh-teams"></div>
       <section class="fh-tbl" id="fh-tbl" aria-label="Places autour de la table">
         <div class="fh-tbl-seats" id="fh-tbl-seats"></div>
@@ -6043,38 +6043,18 @@ function buildScreenHTML() {
         <div class="victory-title">Victoire!</div>
         <div class="victory-sub" id="fh-winner-name"></div>
         <div class="victory-sub"><strong id="fh-winner-score"></strong> points</div>
-        <div style="height:12px"></div>
-        <button class="btn btn-primary btn-sm" onclick="UI.endGame()">Terminer</button>
       </div>
 
       <section class="game-panel fh-inline-entry" id="fh-inline-entry" aria-label="Saisir le résultat" hidden>
-        <div class="game-panel-head"><h2 class="game-panel-title" id="fh-inline-title">Saisir le résultat</h2><span class="game-panel-hint">1 Contrat · 2 Qui a pris · 3 Résultat</span></div>
-        <div class="fh-inline-step">Contrat</div>
+        <div class="game-panel-head"><h2 class="game-panel-title" id="fh-inline-title">Saisir le résultat</h2></div>
         <div id="fh-inline-contracts"></div>
-        <div class="fh-inline-step">Qui a pris?</div>
-        <div class="fh-player-select-grid" id="fh-bidder-buttons"></div>
-        <div class="setting-sub fh-team-result-hint" id="fh-team-result-hint"></div>
-        <div class="fh-inline-results">
-          <button class="btn fh-result-win" id="fh-btn-success" onclick="UI.fhApplyResult(true)" disabled>Réussi</button>
-          <button class="btn fh-result-lose" id="fh-btn-fail" onclick="UI.fhApplyResult(false)" disabled>Chuté</button>
-        </div>
-      </section>
-
-      <section class="card fh-contract-list-card game-panel" aria-label="Liste des contrats">
-        <div class="game-panel-head"><h2 class="game-panel-title">Contrats, ajustements et parties nulles</h2></div>
-        <div class="setting-sub fh-contract-list-note">Du plus récent au plus vieux. Touche ✎ pour corriger une ligne.</div>
-        <div class="fh-contract-list" id="fh-contract-list"></div>
       </section>
 
       <div class="fh-starter-callout" id="fh-starter-callout" aria-live="polite">
         <span>À TOI DE COMMENCER</span>
         <strong id="fh-starter-callout-name">—</strong>
       </div>
-      <div class="game-footer">
-        <button class="btn btn-secondary" id="fh-footer-null" onclick="UI.fhNullDealConfirm()" hidden>Partie nulle</button>
-        <button class="btn btn-secondary" onclick="UI.openFhManualAdjustModal()">Ajustement</button>
-        <button class="btn btn-primary game-primary" id="fh-footer-result" onclick="UI.openFhResultModal()">Saisir le résultat</button>
-      </div>
+      <section class="next-bar" id="fh-next-bar" aria-label="Prochaine action"></section>
     </div>
 
     <!-- ══ GÉNÉRIQUE ══ -->
