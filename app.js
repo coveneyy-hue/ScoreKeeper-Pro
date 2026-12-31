@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.64';
+const APP_VERSION = '2.65';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -4777,9 +4777,10 @@ const UI = {
       <div class="setting-sub" style="margin:14px 0">${winners.length === 1
         ? `${Utils.esc(winners[0].name)} gagne : un joueur a atteint ${limit} points.`
         : `Égalité en tête entre ${winners.map(w => Utils.esc(w.name)).join(' et ')} : tu pourras choisir le gagnant.`}</div>
+      <button class="btn btn-primary" style="width:100%;margin-bottom:10px" onclick="UI.closeAppModal();UI.rematch()">Revanche : mêmes joueurs</button>
       <div class="btn-row">
         <button class="btn btn-secondary" onclick="UI.closeAppModal();UI.heartsPlayOn()">Continuer la partie</button>
-        <button class="btn btn-primary" onclick="UI.closeAppModal();UI.archiveCurrentGame()">Terminer et archiver</button>
+        <button class="btn btn-secondary" onclick="UI.closeAppModal();UI.archiveCurrentGame()">Terminer et archiver</button>
       </div>`;
     this.openAppModal('Fin de la partie', html);
   },
@@ -4969,7 +4970,8 @@ const UI = {
     if (this.fhGameOver(game)) {
       const name = game.winnerName || [...(game.players || [])].sort((a, b) => b.score - a.score)[0]?.name || '';
       this.setNextBar(id, game.mode === 'teams' ? 'Série terminée' : 'Partie terminée', name ? `🏆 ${esc(name)} ${game.mode === 'teams' ? 'gagnent' : 'gagne'}` : 'Partie terminée',
-        `<button type="button" class="next-btn main" onclick="UI.endGame()">Terminer et archiver</button>`, !!this.undoState(game));
+        `<button type="button" class="next-btn main win" onclick="UI.rematch()">Revanche<small>mêmes joueurs</small></button>
+         <button type="button" class="next-btn" onclick="UI.endGame()">Terminer et archiver</button>`, !!this.undoState(game));
       return;
     }
 
@@ -5062,8 +5064,9 @@ const UI = {
       const best = Math.min(...game.players.map(p => p.score));
       const names = game.players.filter(p => p.score === best).map(p => esc(p.name));
       this.setNextBar(id, `Un joueur a atteint ${limit} points`, names.length === 1 ? `🏆 ${names[0]} gagne` : `Égalité : ${names.join(' et ')}`,
-        `<button type="button" class="next-btn" onclick="UI.heartsPlayOn()">Autre manche</button>
-         <button type="button" class="next-btn main" onclick="UI.archiveCurrentGame()">Terminer et archiver</button>`, canUndo);
+        `<button type="button" class="next-btn main wide" onclick="UI.rematch()">Revanche : mêmes joueurs</button>
+         <button type="button" class="next-btn" onclick="UI.heartsPlayOn()">Autre manche</button>
+         <button type="button" class="next-btn" onclick="UI.archiveCurrentGame()">Terminer et archiver</button>`, canUndo);
     } else if (d.queen === null && rest >= 13) {
       this.setNextBar(id, kicker, 'Dame ♠ à qui?',
         game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsToggleQueen(${i})">${esc(p.name)}</button>`).join(''), canUndo);
@@ -5967,7 +5970,6 @@ const UI = {
     await this.archiveCurrentGame();
   },
 
-  /** Archive la partie courante (gagnant, chronos, statistiques) sans redemander confirmation. */
   /** Quitte la partie de 500 sans gagnant et sans la compter dans les statistiques. */
   async abandonGame() {
     const game = State.currentGame;
@@ -5993,11 +5995,51 @@ const UI = {
     Router.go('home');
   },
 
-  async archiveCurrentGame() {
-    if (!State.currentGame) return;
+  /** Archive la partie finie et en commence une autre : mêmes joueurs, mêmes places, mêmes réglages. */
+  async rematch() {
+    const old = State.currentGame;
+    if (!old || this._rematchBusy || !['fiveHundred', 'hearts'].includes(old.type)) return;
+    this._rematchBusy = true;
+    try {
+      if (old.type === 'fiveHundred') this.unlockFhSound();
+      if (!await this.archiveCurrentGame(false)) return;
+
+      let game;
+      if (old.type === 'hearts') {
+        game = Games.hearts.create(old.players.map(p => p.name));
+      } else {
+        const F = Games.fiveHundred;
+        const names = F.tablePlayers(old).map(p => p.name);
+        if (old.mode === 'individual') {
+          game = F.createIndividual(names);
+          game.players = names.map(name => ({ name, score: 0 }));
+        } else {
+          game = F.createTeams(null, null, names, old.series?.bestOf || 3);
+          game.tablePlayers.forEach((p, i) => { p.name = names[i]; });
+        }
+        // Le tour de première mise continue là où la partie précédente s'est arrêtée.
+        game.nextBidderIdx = old.nextBidderIdx;
+        F.ensureTableSetup(game);
+      }
+
+      GameTimer.initialize(game);
+      State.currentGame = game;
+      await DB.save('games', game);
+      Utils.toast('Revanche! La partie précédente est archivée.', 'success');
+      Router.go(game.type === 'hearts' ? 'hearts' : 'five-hundred');
+      window.scrollTo(0, 0);
+      if (game.type === 'fiveHundred') setTimeout(() => UI.announceFhStarter(true), 180);
+    } finally {
+      this._rematchBusy = false;
+    }
+  },
+
+  /** Archive la partie courante (gagnant, chronos, statistiques) sans redemander confirmation ; goHome false : rester sur l'écran. */
+  async archiveCurrentGame(goHome = true) {
+    if (!State.currentGame) return false;
     const game = State.currentGame;
     if (!(game.type === 'fiveHundred' && game.mode === 'teams' && game.series?.games?.length)) {
-      if (!this.resolveWinnerBeforeArchive(game)) return;
+      if (!this.resolveWinnerBeforeArchive(game)) return false;
     }
     const timerEndedAt = game.finishedAt || new Date().toISOString();
     if (game.type === 'fiveHundred' && game.mode === 'teams') {
@@ -6012,8 +6054,11 @@ const UI = {
     game.finishedAt = timerEndedAt;
     await DB.save('games', game);
     State.currentGame = null;
-    Utils.toast('Partie terminée et statistiques mises à jour', 'info');
-    Router.go('home');
+    if (goHome) {
+      Utils.toast('Partie terminée et statistiques mises à jour', 'info');
+      Router.go('home');
+    }
+    return true;
   },
 
   /* ─── RETOUR DEPUIS HISTORIQUE ─── */

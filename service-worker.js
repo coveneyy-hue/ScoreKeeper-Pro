@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.64 : abandonner une partie de 500
+ * v2.65 : bouton Revanche (500, Dame de pique)
  */
 
-const CACHE_NAME = 'scorekeeper-v2.64';
+const CACHE_NAME = 'scorekeeper-v2.65';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.64',
-  './app.js?v=2.64',
+  './style.css?v=2.65',
+  './app.js?v=2.65',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
