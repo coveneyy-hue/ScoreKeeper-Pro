@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.68';
+const APP_VERSION = '2.69';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -455,7 +455,7 @@ document.addEventListener('visibilitychange', () => {
 // Couleur, icône et description de chaque jeu, partagées par tous les écrans.
 const GAME_META = {
   fiveHundred: { label: 'Jeu de 500', desc: 'Équipes ou individuel', color: 'var(--game-fiveh)', icon: '500' },
-  hearts: { label: 'Dame de Pique', desc: '25 points par manche', color: 'var(--game-hearts)', icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3c-3 4-7 6-7 10a4 4 0 0 0 6.2 3.3L10 21h4l-1.2-4.7A4 4 0 0 0 19 13c0-4-4-6-7-10z"/></svg>' },
+  hearts: { label: 'Dame de Pique', desc: '26 points par manche', color: 'var(--game-hearts)', icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3c-3 4-7 6-7 10a4 4 0 0 0 6.2 3.3L10 21h4l-1.2-4.7A4 4 0 0 0 19 13c0-4-4-6-7-10z"/></svg>' },
   magic: { label: 'Magic', desc: 'Points de vie', color: 'var(--game-magic)', icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/></svg>' },
   generic: { label: 'Générique', desc: 'Tout jeu à points', color: 'var(--game-generic)', icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>' },
 };
@@ -593,6 +593,9 @@ const SUIT_LABELS = {
 const Games = {
   /* ─── Dame de Pique / Hearts ─── */
   hearts: {
+    /** 13 cœurs à 1 point et la Dame de pique à 13. */
+    ROUND_TOTAL: 26,
+
     create(players) {
       return {
         id: Utils.uid(),
@@ -608,13 +611,12 @@ const Games = {
 
     /** Valide et enregistre un round */
     submitRound(game, deltas) {
-      const expectedTotal = (game.round + 1) * 25;
-      const actualDelta   = deltas.reduce((s, d) => s + d, 0);
-      const currentTotal  = game.players.reduce((s, p) => s + p.score, 0);
-      const newTotal      = currentTotal + actualDelta;
+      // Validé manche par manche : une partie commencée avec l'ancien total de 25 peut continuer.
+      const actualDelta = deltas.reduce((s, d) => s + d, 0);
+      const newTotal    = game.players.reduce((s, p) => s + p.score, 0) + actualDelta;
 
-      if (newTotal !== expectedTotal) {
-        return { ok: false, msg: `Total doit être ${expectedTotal} (actuellement ${newTotal})` };
+      if (actualDelta !== this.ROUND_TOTAL) {
+        return { ok: false, msg: `La manche doit donner ${this.ROUND_TOTAL} points (actuellement ${actualDelta})` };
       }
 
       const round = game.round + 1;
@@ -5086,7 +5088,7 @@ const UI = {
     const id = 'hearts-next-bar';
     const esc = Utils.esc;
     const round = game.round + 1;
-    const need = round * 25 - game.players.reduce((s, p) => s + p.score, 0);
+    const need = Games.hearts.ROUND_TOTAL;
     const deltas = this.heartsDeltas();
     const total = deltas.reduce((s, v) => s + v, 0);
     const rest = need - total;

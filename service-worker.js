@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.68 : accueil sans défilement sur cellulaire, reste sous Plus
+ * v2.69 : Dame de pique à 26 points par manche
  */
 
-const CACHE_NAME = 'scorekeeper-v2.68';
+const CACHE_NAME = 'scorekeeper-v2.69';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.68',
-  './app.js?v=2.68',
+  './style.css?v=2.69',
+  './app.js?v=2.69',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
