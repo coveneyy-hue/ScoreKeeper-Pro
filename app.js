@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.63';
+const APP_VERSION = '2.64';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -1395,7 +1395,12 @@ const Stats = {
   contractRecordsFromGame(game) {
     if (!game || game.type !== 'fiveHundred') return [];
     const mode = game.mode || 'teams';
-    const history = Array.isArray(game.history) ? game.history : [];
+    let history = Array.isArray(game.history) ? game.history : [];
+    // Partie abandonnée : seuls comptent les contrats des parties déjà complétées de la série.
+    if (game.status === 'abandoned') {
+      const completed = mode === 'teams' ? (game.series?.games || []).map(g => g.gameNumber) : [];
+      history = history.filter(e => completed.includes(e?.seriesGameNumber));
+    }
 
     if (mode === 'teams') {
       const seats = Games.fiveHundred.tablePlayers(game);
@@ -4811,6 +4816,7 @@ const UI = {
       ${game.type === 'hearts' ? btn('Changer le seuil de fin', "Router.go('settings')") : ''}
       ${btn('Exporter la partie', 'UI.exportCurrentGame()')}
       ${btn(isSeries ? 'Terminer la série' : 'Terminer la partie', 'UI.endGame()', 'btn-danger')}
+      ${isFh && !this.fhGameOver(game) ? btn('Abandonner la partie', 'UI.abandonGame()', 'btn-secondary game-abandon') : ''}
     </div>${details}`;
     this.openAppModal('Plus', html);
   },
@@ -5962,6 +5968,31 @@ const UI = {
   },
 
   /** Archive la partie courante (gagnant, chronos, statistiques) sans redemander confirmation. */
+  /** Quitte la partie de 500 sans gagnant et sans la compter dans les statistiques. */
+  async abandonGame() {
+    const game = State.currentGame;
+    if (!game || game.type !== 'fiveHundred' || this.fhGameOver(game)) return;
+    const completed = game.series?.games?.length || 0;
+    const msg = completed
+      ? `Abandonner la partie en cours et la série (${game.series.wins[0]}-${game.series.wins[1]})? La partie en cours ne comptera pas dans les statistiques. Les parties déjà complétées y resteront.`
+      : 'Abandonner la partie? Il n\'y aura pas de gagnant et elle ne comptera pas dans les statistiques.';
+    if (!confirm(msg)) return;
+    const now = new Date().toISOString();
+    if (game.mode === 'teams') {
+      if (game.series?.currentSetStartedAt) GameTimer.finishSet(game, now, game.series.gameNumber || 1, true);
+      GameTimer.finishGame(game, now, false);
+    } else {
+      GameTimer.finishGame(game, now, true);
+    }
+    game.status = 'abandoned';
+    game.finishedAt = now;
+    game.updatedAt = now;
+    await DB.save('games', game);
+    State.currentGame = null;
+    Utils.toast('Partie abandonnée', 'info');
+    Router.go('home');
+  },
+
   async archiveCurrentGame() {
     if (!State.currentGame) return;
     const game = State.currentGame;

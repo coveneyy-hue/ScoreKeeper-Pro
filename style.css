@@ -3389,3 +3389,4 @@ button.fh-tbl-seat { font-family: inherit; text-align: left; cursor: pointer; }
   #screen-hearts .game-head-sub { font-size: 14px; }
 }
 .next-heart .next-btn:first-child:disabled { opacity: 1; background: transparent; color: #17130A; box-shadow: inset 0 0 0 2px #2B2410; }
+.game-menu-grid .game-abandon { grid-column: 1 / -1; color: var(--danger); border: 2px solid var(--danger); }
