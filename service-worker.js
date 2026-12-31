@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.67 : accueil sans défilement sur cellulaire, reste sous Plus
+ * v2.68 : accueil sans défilement sur cellulaire, reste sous Plus
  */
 
-const CACHE_NAME = 'scorekeeper-v2.67';
+const CACHE_NAME = 'scorekeeper-v2.68';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.67',
-  './app.js?v=2.67',
+  './style.css?v=2.68',
+  './app.js?v=2.68',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

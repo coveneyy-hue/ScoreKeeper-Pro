@@ -3405,16 +3405,17 @@ button.fh-tbl-seat { font-family: inherit; text-align: left; cursor: pointer; }
   .home-more-btn { display: block; }
   #screen-home .home-icon-btn, #screen-home > .home-extra, #screen-home > .bottom-safe { display: none; }
   body.has-tabbar #screen-home.screen.active {
-    display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; min-height: 100vh; min-height: 100dvh;
+    display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; min-height: 0;
     padding-top: 14px; padding-bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
   }
   #screen-home .home-brand-name { font-size: 22px; }
   #screen-home .home-resume { padding: 14px; }
   #screen-home .home-resume-title { font-size: 19px; }
   #screen-home .home-resume-sub { font-size: 15px; }
-  #screen-home > .home-section { flex: 1; gap: 10px; }
-  #screen-home .home-tiles { flex: 1; grid-auto-rows: minmax(0, 1fr); gap: 12px; }
-  #screen-home .home-tile { min-height: 112px; padding: 14px; }
+  #screen-home > .home-section { gap: 10px; }
+  /* Hauteur fixe : la hauteur d'écran annoncée par Android peut dépasser la zone visible. */
+  #screen-home .home-tiles { grid-auto-rows: 168px; gap: 12px; }
+  #screen-home .home-tile { min-height: 0; padding: 14px; }
   #screen-home .home-tile-name { font-size: 20px; }
   #screen-home .home-tile-desc { font-size: 14px; }
   #app-modal-body .home-extra { gap: 16px; }
@@ -3422,7 +3423,8 @@ button.fh-tbl-seat { font-family: inherit; text-align: left; cursor: pointer; }
 }
 @media (max-width: 640px) and (max-height: 760px) {
   #screen-home .home-tile-desc { display: none !important; }
-  #screen-home .home-tile { min-height: 84px; gap: 8px; padding: 12px; }
+  #screen-home .home-tiles { grid-auto-rows: 116px; }
+  #screen-home .home-tile { gap: 8px; padding: 12px; }
   #screen-home .home-tile-icon { width: 40px; height: 40px; }
   #screen-home .home-tile-name { font-size: 18px; }
 }
@@ -3430,4 +3432,8 @@ button.fh-tbl-seat { font-family: inherit; text-align: left; cursor: pointer; }
   #screen-home .home-brand-mark { display: none; }
   #screen-home .home-brand-name { font-size: 21px; white-space: nowrap; }
   #screen-home .home-resume-title { font-size: 18px; }
+}
+/* Accueil : aucune hauteur minimale liée à l'écran, donc aucun défilement inutile. */
+@media (max-width: 640px) {
+  body:has(#screen-home.active), body:has(#screen-home.active) #app, body:has(#screen-home.active) .app-shell { min-height: 0 !important; }
 }

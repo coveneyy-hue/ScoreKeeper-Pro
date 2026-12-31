@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.67';
+const APP_VERSION = '2.68';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
