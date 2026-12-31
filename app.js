@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.65';
+const APP_VERSION = '2.66';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -1082,15 +1082,23 @@ const Games = {
       };
     },
 
-    /** Partie nulle en équipes : bonus aux deux équipes sauf si ce bonus ferait gagner l'une d'elles. */
+    /** À qui va le bonus d'une partie nulle, selon le mode. */
+    nullDealTarget(game) {
+      if (game.mode !== 'individual') return 'aux deux équipes';
+      return game.players.length === 2 ? 'aux deux joueurs' : 'à chaque joueur';
+    },
+
+    /** Partie nulle : bonus à chaque équipe (ou joueur) sauf si ce bonus ferait gagner quelqu'un. */
     applyNullDeal(game, configuredPoints = 50) {
-      this.ensureSeries(game);
+      const isTeams = game.mode !== 'individual';
+      if (isTeams) this.ensureSeries(game);
+      const list = this.entities(game);
       const points = Math.max(0, parseInt(configuredPoints, 10) || 0);
-      const blockedTeams = game.teams.filter(t => (Number(t.score) || 0) + points >= 1000);
+      const blockedTeams = list.filter(t => (Number(t.score) || 0) + points >= 1000);
       const appliedPoints = blockedTeams.length ? 0 : points;
-      const before = game.teams.map(t => Number(t.score) || 0);
+      const before = list.map(t => Number(t.score) || 0);
       if (appliedPoints > 0) {
-        game.teams.forEach(t => { t.score = Math.max(0, (Number(t.score) || 0) + appliedPoints); });
+        list.forEach(t => { t.score = Math.max(0, (Number(t.score) || 0) + appliedPoints); });
       }
       const nextBidder = this.advanceNextBidder(game);
       game.history.push({
@@ -1100,8 +1108,8 @@ const Games = {
         appliedPoints,
         blockedBy: blockedTeams.map(t => t.name),
         before,
-        after: game.teams.map(t => t.score),
-        seriesGameNumber: game.series?.gameNumber || 1,
+        after: list.map(t => t.score),
+        seriesGameNumber: isTeams ? (game.series?.gameNumber || 1) : undefined,
         nextBidder: nextBidder.name,
       });
       game.updatedAt = new Date().toISOString();
@@ -2378,6 +2386,11 @@ const Screens = {
 
     // Toute la saisie se fait dans le bandeau jaune.
     UI.renderFhNextBar();
+    DB.getSetting('fiveHundredNullPoints', DEFAULT_FIVE_HUNDRED_NULL_POINTS).then(points => {
+      if (points === (UI._fhNullPoints ?? DEFAULT_FIVE_HUNDRED_NULL_POINTS)) return;
+      UI._fhNullPoints = points;
+      UI.renderFhNextBar();
+    });
     UI.updateGameTimerDisplay();
   },
 
@@ -3437,7 +3450,7 @@ const Screens = {
         }
         if (e.kind === 'nullDeal') {
           const blockText = e.appliedPoints > 0
-            ? `+${e.appliedPoints} points aux deux équipes`
+            ? `+${e.appliedPoints} points ${Games.fiveHundred.nullDealTarget(game)}`
             : `0 point ajouté${e.blockedBy?.length ? ` (seuil 1000 : ${Utils.esc(e.blockedBy.join(' / '))})` : ''}`;
           return `
             <div class="history-entry">
@@ -3760,9 +3773,9 @@ const UI = {
         const applied = Math.max(0, Number(entry.appliedPoints) || 0);
         const before = Array.isArray(entry.before) ? entry.before.map(v => Number(v) || 0) : [];
         const after = Array.isArray(entry.after) ? entry.after.map(v => Number(v) || 0) : [];
-        const detail = applied > 0 ? `+${applied} pts aux deux équipes` : '0 point ajouté';
+        const detail = applied > 0 ? `+${applied} pts ${Games.fiveHundred.nullDealTarget(game)}` : '0 point ajouté';
         const scoreDetail = before.length >= 2 && after.length >= 2
-          ? `${before[0]} / ${before[1]} → ${after[0]} / ${after[1]}`
+          ? `${before.join(' / ')} → ${after.join(' / ')}`
           : '';
         return `<div class="fh-contract-list-row fh-contract-history-row is-null">
           <div class="fh-contract-history-main">
@@ -3776,7 +3789,7 @@ const UI = {
               ${entry.nextBidder ? `<span>Prochaine mise : ${Utils.esc(entry.nextBidder)}</span>` : ''}
               ${timeLabel ? `<small>${Utils.esc(timeLabel)}</small>` : ''}
             </div>
-            <button class="fh-contract-edit-btn" type="button" onclick="UI.openFhNullDealHistoryEditModal(${historyIndex})" title="Modifier cette partie nulle" aria-label="Modifier cette partie nulle">✎</button>
+            ${game.mode === 'teams' ? `<button class="fh-contract-edit-btn" type="button" onclick="UI.openFhNullDealHistoryEditModal(${historyIndex})" title="Modifier cette partie nulle" aria-label="Modifier cette partie nulle">✎</button>` : ''}
           </div>
         </div>`;
       }
@@ -4809,7 +4822,6 @@ const UI = {
       details = `<section class="game-recent">${this.heartsRecentHtml(game)}</section>`;
     }
     const html = `<div class="game-menu-grid">
-      ${isSeries && !this.fhGameOver(game) ? btn('Partie nulle', 'UI.fhNullDealConfirm()') : ''}
       ${isFh ? btn('Ajustement', 'UI.openFhManualAdjustModal()') : ''}
       ${game.type === 'hearts' ? btn('Remettre la manche à zéro', 'UI.heartsResetDraft()') : ''}
       ${btn('Historique', 'UI.goHistory()')}
@@ -5039,8 +5051,8 @@ const UI = {
     const bids = isTeams ? ['8', '9', '10'] : ['7', '8', '9', '10'];
     const cells = bids.map(bid => SUITS.map(suit => btn(`${bid}${suit}`,
       `<span>${bid === '10' ? '★' : bid} <span class="${suit === '♥' || suit === '♦' ? 'red' : ''}">${suit === 'NT' ? 'S' : suit}</span></span>`)).join('')).join('');
-    const mulots = isTeams
-      ? `<div class="next-mulots">${btn(FIVE_HUNDRED_MULOT.key, 'Mulot', 'mulot')}${btn(FIVE_HUNDRED_GROS_MULOT.key, 'Gros Mulot', 'mulot')}</div>` : '';
+    const nullDeal = `<button type="button" class="next-btn next-contract mulot next-null" onclick="UI.fhNullDealConfirm()">Partie nulle<small>+${UI._fhNullPoints ?? DEFAULT_FIVE_HUNDRED_NULL_POINTS} chacun</small></button>`;
+    const mulots = `<div class="next-mulots ${isTeams ? '' : 'solo'}">${isTeams ? btn(FIVE_HUNDRED_MULOT.key, 'Mulot', 'mulot') + btn(FIVE_HUNDRED_GROS_MULOT.key, 'Gros Mulot', 'mulot') : ''}${nullDeal}</div>`;
     return `<div class="next-contracts">${cells}</div>${mulots}`;
   },
 
@@ -5361,14 +5373,17 @@ const UI = {
   /** Partie nulle depuis la barre du bas : une confirmation évite un toucher accidentel. */
   async fhNullDealConfirm() {
     const points = await DB.getSetting('fiveHundredNullPoints', DEFAULT_FIVE_HUNDRED_NULL_POINTS);
-    if (!confirm(`Enregistrer une partie nulle? (+${points} points aux deux équipes, sauf si une équipe atteindrait 1000)`)) return;
+    const game = State.currentGame;
+    if (!game || game.type !== 'fiveHundred') return;
+    const who = game.mode === 'individual' ? 'un joueur' : 'une équipe';
+    if (!confirm(`Enregistrer une partie nulle? (+${points} points ${Games.fiveHundred.nullDealTarget(game)}, sauf si ${who} atteindrait 1000)`)) return;
     await this.fhNullDeal();
   },
 
   async fhNullDeal() {
     this.unlockFhSound();
     const game = State.currentGame;
-    if (!game || game.mode !== 'teams' || game.status === 'finished') return;
+    if (!game || game.type !== 'fiveHundred' || game.status === 'finished') return;
     const configuredPoints = await DB.getSetting('fiveHundredNullPoints', DEFAULT_FIVE_HUNDRED_NULL_POINTS);
     this.beginUndo(game);
     const result = Games.fiveHundred.applyNullDeal(game, configuredPoints);
@@ -5376,7 +5391,7 @@ const UI = {
     await DB.save('games', game);
 
     if (result.appliedPoints > 0) {
-      Utils.toast(`Partie nulle : +${result.appliedPoints} aux deux équipes · Prochaine mise : ${result.nextBidder.name}`, 'info', 4500);
+      Utils.toast(`Partie nulle : +${result.appliedPoints} ${Games.fiveHundred.nullDealTarget(game)} · Prochaine mise : ${result.nextBidder.name}`, 'info', 4500);
     } else {
       const blocked = result.blockedTeams.map(t => t.name).join(' / ');
       Utils.toast(`Partie nulle : aucun point ajouté, car ${blocked} atteindrait 1000. Prochaine mise : ${result.nextBidder.name}`, 'info', 5200);
@@ -6337,7 +6352,7 @@ function buildScreenHTML() {
         <div class="form-group">
           <label class="form-label">Points pour une partie nulle</label>
           <input class="form-input" id="fh-null-points-setting" type="number" min="0" step="10" value="50">
-          <div class="setting-sub">Ajoutés aux deux équipes lorsqu’il y a jeu blanc ou aucune mise. Si ce bonus ferait atteindre 1000 points à une équipe, aucun point n’est attribué aux deux équipes.</div>
+          <div class="setting-sub">Ajoutés à chaque équipe, ou à chaque joueur en individuel, lorsqu’il y a jeu blanc ou aucune mise. Si ce bonus ferait atteindre 1000 points à quelqu’un, aucun point n’est attribué aux deux équipes.</div>
         </div>
         <button class="btn btn-success btn-sm" onclick="UI.saveFhNullPointsSetting()">✓ Enregistrer</button>
       </div>

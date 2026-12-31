@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.65 : bouton Revanche (500, Dame de pique)
+ * v2.66 : partie nulle dans le bandeau, aussi en individuel
  */
 
-const CACHE_NAME = 'scorekeeper-v2.65';
+const CACHE_NAME = 'scorekeeper-v2.66';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.65',
-  './app.js?v=2.65',
+  './style.css?v=2.66',
+  './app.js?v=2.66',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
