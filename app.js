@@ -6,7 +6,7 @@
 
 'use strict';
 
-const APP_VERSION = '2.69';
+const APP_VERSION = '2.70';
 const IMPACT_INDEX_FORMULA_VERSION = 1;
 const DEFAULT_MASTER_PASSWORD = 'yco302302';
 
@@ -609,27 +609,36 @@ const Games = {
       };
     },
 
-    /** Valide et enregistre un round */
+    /** Contrôle : index du joueur qui a ramassé tous les points de la manche, ou -1. */
+    sweeper(deltas) {
+      return deltas.findIndex(d => d === this.ROUND_TOTAL);
+    },
+
+    /** Valide et enregistre un round. deltas : points ramassés, avant l'effet d'un contrôle. */
     submitRound(game, deltas) {
       // Validé manche par manche : une partie commencée avec l'ancien total de 25 peut continuer.
       const actualDelta = deltas.reduce((s, d) => s + d, 0);
-      const newTotal    = game.players.reduce((s, p) => s + p.score, 0) + actualDelta;
-
       if (actualDelta !== this.ROUND_TOTAL) {
         return { ok: false, msg: `La manche doit donner ${this.ROUND_TOTAL} points (actuellement ${actualDelta})` };
       }
 
+      // Contrôle : 0 pour celui qui a tout ramassé, 26 pour chacun des autres.
+      const sweepIdx = this.sweeper(deltas);
+      const applied = sweepIdx < 0 ? deltas : deltas.map((_, i) => i === sweepIdx ? 0 : this.ROUND_TOTAL);
+
       const round = game.round + 1;
       const snapshot = game.players.map((p, i) => {
         const old = p.score;
-        p.score += deltas[i];
-        return { player: p.name, oldValue: old, delta: deltas[i], newValue: p.score };
+        p.score += applied[i];
+        return { player: p.name, oldValue: old, delta: applied[i], newValue: p.score };
       });
 
       game.round = round;
-      game.history.push({ round, scores: snapshot, total: newTotal });
+      const entry = { round, scores: snapshot, total: game.players.reduce((s, p) => s + p.score, 0) };
+      if (sweepIdx >= 0) Object.assign(entry, { sweepIdx, sweepBy: game.players[sweepIdx].name });
+      game.history.push(entry);
       game.updatedAt = new Date().toISOString();
-      return { ok: true, snapshot, round };
+      return { ok: true, snapshot, round, sweepBy: entry.sweepBy || null };
     },
 
     winner(game) {
@@ -3426,7 +3435,7 @@ const Screens = {
       }
       if (game.type === 'hearts') {
         return `
-          <div class="history-round-marker">— Round ${e.round} · Total ${e.total} pts —</div>
+          <div class="history-round-marker">— Round ${e.round} · ${e.sweepBy ? `Contrôle de ${Utils.esc(e.sweepBy)}` : `Total ${e.total} pts`} —</div>
           ${e.scores.map(s => `
             <div class="history-entry">
               <div class="history-header">
@@ -4775,13 +4784,14 @@ const UI = {
     const entry = game.history[game.history.length - 1];
     if (entry) {
       entry.queenIdx = d.queen;
-      entry.queenTo = d.queen === null ? null : game.players[d.queen].name;
+      // Lors d'un contrôle, avoir la Dame est un bon coup : elle ne compte pas contre le joueur.
+      entry.queenTo = d.queen === null || entry.sweepBy ? null : game.players[d.queen].name;
     }
     this.commitUndo(game);
 
     await DB.save('games', game);
     this._heartsDraft = null;
-    Utils.toast(`Manche ${result.round} validée`, 'success');
+    Utils.toast(result.sweepBy ? `Contrôle de ${result.sweepBy} : 26 points aux autres` : `Manche ${result.round} validée`, 'success');
     await Screens.render_hearts();
     await this.heartsCheckEnd(game);
   },
@@ -4902,7 +4912,9 @@ const UI = {
       const queen = Number.isInteger(undone?.queenIdx) ? undone.queenIdx : null;
       this._heartsDraft = {
         gameId: before.id, round: before.round, queen,
-        hearts: before.players.map((p, i) => (undone?.scores?.[i]?.delta || 0) - (queen === i ? 13 : 0)),
+        hearts: before.players.map((p, i) => Number.isInteger(undone?.sweepIdx)
+          ? (undone.sweepIdx === i ? Games.hearts.ROUND_TOTAL - (queen === i ? 13 : 0) : 0)
+          : (undone?.scores?.[i]?.delta || 0) - (queen === i ? 13 : 0)),
       };
       await Screens.render_hearts();
       Utils.toast('Manche annulée : corrige-la, puis valide', 'info');
@@ -5107,15 +5119,27 @@ const UI = {
       this.setNextBar(id, kicker, 'Dame ♠ à qui?',
         game.players.map((p, i) => `<button type="button" class="next-btn" onclick="UI.heartsToggleQueen(${i})">${esc(p.name)}</button>`).join(''), canUndo);
     } else {
-      const title = rest === 0 ? 'Le compte est bon' : rest > 0 ? `Encore ${rest} ♥ à donner` : `${-rest} point${rest < -1 ? 's' : ''} de trop`;
+      const sweep = Games.hearts.sweeper(deltas);
+      const title = sweep >= 0 ? `Contrôle de ${esc(game.players[sweep].name)}!` : rest === 0 ? 'Le compte est bon' : rest > 0 ? `Encore ${rest} ♥ à donner` : `${-rest} point${rest < -1 ? 's' : ''} de trop`;
       const back = d.queen === null ? '' : `<button type="button" class="next-bar-back" onclick="UI.heartsToggleQueen(${d.queen})">‹ Changer la Dame</button> · `;
       const cells = game.players.map((p, i) => `<div class="next-heart">
-          <button type="button" class="next-btn" onclick="UI.heartsAdjust(${i}, 1)" ${rest <= 0 ? 'disabled' : ''} aria-label="Ajouter un cœur à ${esc(p.name)}, ${deltas[i]} points">${esc(p.name)}<small>${deltas[i]} pt${deltas[i] > 1 ? 's' : ''}${d.queen === i ? ' · Dame ♠' : ''}</small></button>
+          <button type="button" class="next-btn" onclick="UI.heartsAdjust(${i}, 1)" ${rest <= 0 ? 'disabled' : ''} aria-label="Ajouter un cœur à ${esc(p.name)}, ${deltas[i]} points">${esc(p.name)}<small>${sweep >= 0 ? (sweep === i ? '0 pt · tout ramassé' : '26 pts') : `${deltas[i]} pt${deltas[i] > 1 ? 's' : ''}${d.queen === i ? ' · Dame ♠' : ''}`}</small></button>
           <button type="button" class="next-btn minus" onclick="UI.heartsAdjust(${i}, -1)" ${d.hearts[i] ? '' : 'disabled'} aria-label="Retirer un cœur à ${esc(p.name)}">−</button>
         </div>`).join('');
       this.setNextBar(id, `${back}${total} / ${need}`, title,
-        `${cells}<button type="button" class="next-btn main wide" onclick="UI.heartsSubmitRound()" ${rest === 0 ? '' : 'disabled'}>Valider la manche ${round}</button>`);
+        // Raccourci offert tant qu'aucun cœur n'est donné.
+        d.queen !== null && total === 13
+          ? `${cells}<button type="button" class="next-btn wide" onclick="UI.heartsSweep(${d.queen})">${esc(game.players[d.queen].name)} a tout ramassé</button>`
+          : `${cells}<button type="button" class="next-btn main wide" onclick="UI.heartsSubmitRound()" ${rest === 0 ? '' : 'disabled'}>Valider la manche ${round}</button>`);
     }
+  },
+
+  /** Donne les 13 cœurs à celui qui a la Dame; la manche reste à valider. */
+  heartsSweep(playerIdx) {
+    const d = this._heartsDraft;
+    if (!d || d.queen !== playerIdx) return;
+    d.hearts = d.hearts.map((_, i) => i === playerIdx ? 13 : 0);
+    this.heartsRefreshEntry();
   },
 
   heartsPlayOn() {
@@ -5133,7 +5157,7 @@ const UI = {
         ${rounds.map(r => `<div class="hearts-table-row" style="--cols:${game.players.length}"><span class="muted">${r.round}</span>${game.players.map(p => {
           const s = r.scores.find(x => x.player === p.name);
           const queen = r.queenTo === p.name;
-          return `<span>${s ? s.delta : '—'}${queen ? ' <span class="queen-mark" title="A reçu la Dame de pique">♠</span>' : ''}</span>`;
+          return `<span>${s ? s.delta : '—'}${queen ? ' <span class="queen-mark" title="A reçu la Dame de pique">♠</span>' : ''}${r.sweepBy === p.name ? ' <span title="Contrôle : a tout ramassé">★</span>' : ''}</span>`;
         }).join('')}</div>`).join('')}
       </div>` : '<div class="result-empty">Aucune manche jouée.</div>'}`;
   },

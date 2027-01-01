@@ -1,13 +1,13 @@
 /**
  * Service Worker - ScoreKeeper Pro
- * v2.69 : Dame de pique à 26 points par manche
+ * v2.70 : Dame de pique, contrôle (un joueur ramasse tout)
  */
 
-const CACHE_NAME = 'scorekeeper-v2.69';
+const CACHE_NAME = 'scorekeeper-v2.70';
 const ASSETS_TO_CACHE = [
   './index.html',
-  './style.css?v=2.69',
-  './app.js?v=2.69',
+  './style.css?v=2.70',
+  './app.js?v=2.70',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
